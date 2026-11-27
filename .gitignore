@@ -250,3 +250,5 @@ kaggle.json
 
 venv-export/
 models/onnx/
+# Salinan model untuk otak HP (dibuat tools/siapkan_model_web.py)
+src/web/model-hp/
