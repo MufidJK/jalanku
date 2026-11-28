@@ -15,7 +15,7 @@ Keputusan Mufid: A sebagai dasar; C = tunnel untuk link laptop (bukan saklar di 
 1. Dua link, satu kode `src/web`:
    - Link online (Vercel) → otak HP (ONNX di browser + `logika.js`).
    - Link laptop (`https://<ip>:8000` atau alamat tunnel) → otak laptop (FastAPI + GPU), seperti sekarang.
-2. **UI identik di dua link** (UI v2 + mode suara + Zanite + cahaya ungu). Satu-satunya beda yang terlihat: label mode kecil ("Mode mandiri · model di HP" / "Mode akurat · model di laptop") di layar awal.
+2. **UI identik di dua link** (UI v2 + mode suara + Zanite + cahaya ungu). Tidak ada label mode di layar (keputusan Mufid 28 Nov: UI harus benar-benar sama). Penanda otak hanya di pil info teknis yang sudah ada: awalan `HP | ` (pola sama dengan `MOCK | `); mode laptop tanpa penanda.
 3. Zanite di mode HP lewat backend online; API key hanya di server online.
 4. Deteksi + peringatan di mode HP tetap jalan **offline** setelah kunjungan pertama (cache). Zanite butuh internet.
 5. Tunnel untuk mode laptop, dites dulu lewat spike latensi.
@@ -60,7 +60,7 @@ Keputusan Mufid: A sebagai dasar; C = tunnel untuk link laptop (bukan saklar di 
 - **Otak HP** menghasilkan keluaran dengan bentuk SAMA dengan respons `/api/deteksi` (kontrak v1), jadi `app.js`, `suara.js`, `zanite.js` tidak perlu tahu otak mana yang jalan.
 - Otak HP: ONNX `hp-kotak-v3-416` + `hp-seg-v3-416` fp16, WebGPU dengan cadangan wasm, decode mask seg di JS, ambang per kelas, lalu `logika.js`.
 - Pemilihan otak saat build/deploy; dibuka dari server laptop = otak laptop.
-- **UI sama persis karena file yang sama:** build online memakai file UI `src/web` apa adanya. Yang beda hanya file otak, penanda otak, teks label mode. `spike/hp/` hanya halaman ukur, tidak dipakai.
+- **UI sama persis karena file yang sama:** build online memakai file UI `src/web` apa adanya. Yang beda hanya file otak dan penanda otak (awalan `HP | ` di pil info). `spike/hp/` hanya halaman ukur, tidak dipakai.
 
 ### 7.2 Hosting: Vercel
 - `zanite.py` itu Python ringan (FastAPI, Pillow, google-genai, httpx). Vercel menjalankan fungsi Python → `zanite.py` + tes Python-nya dipakai ulang. Halaman + fungsi satu asal → cek Origin tetap berlaku, tanpa CORS.
