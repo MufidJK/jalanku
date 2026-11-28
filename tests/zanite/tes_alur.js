@@ -11,8 +11,9 @@ let total = 0, gagal = 0;
 const cek = (nama, ok, info) => { total++; if (!ok) { gagal++; console.log("GAGAL:", nama, info === undefined ? "" : JSON.stringify(info)); } };
 
 const BALAS = "Iya, ada yang bisa saya bantu?";
-const PESAN_JARINGAN = "Zanite butuh internet atau server sedang bermasalah.";
-const TAK_TERDENGAR = "Maaf, tidak terdengar. Panggil Zanite lagi.";
+// teks yang BERBUNYI (diucap): suara.js melafalkan "Zanite" sebagai "Zanit"
+const PESAN_JARINGAN = "Zanit butuh internet atau server sedang bermasalah.";
+const TAK_TERDENGAR = "Maaf, tidak terdengar. Panggil Zanit lagi.";
 const SEBENTAR = "Sebentar.";
 const DURASI_BICARA = 800;
 
@@ -265,7 +266,8 @@ async function tes(nama, fn) {
     cek("tertutup sesudah 6 dtk, mengucapkan pesan sekali", d.status.textContent === "Zanite aktif" && d.diucap.length === 2 && d.diucap[1] === TAK_TERDENGAR && d.zanite().length === 0, d.diucap);
     // jendela habis tanpa satu hasil pun: pengenal dimulai ulang SEKALI (lihat tes "pengenal macet")
     cek("jendela kosong: pengenal dimulai ulang sekali", d.SRs.length === 2 && d.SRs[0].aborted === true, d.SRs.length);
-    // sesudah itu wake baru bisa lagi (pengenal baru)
+    // sesudah itu wake baru bisa lagi (pengenal baru); selama pesan ber-"Zanite" itu berbunyi, "Janit" = gema
+    await d.maju(DURASI_BICARA + 500);
     d.ucap("Janit"); await d.maju(800 + 150 + 30);
     cek("wake lagi sesudah jendela tutup", d.diucap.filter((x) => x === BALAS).length === 2, d.diucap);
   });
@@ -511,7 +513,7 @@ async function tes(nama, fn) {
     cek("502 tanpa JSON: pesan jaringan", b.diucap.length === 1 && b.diucap[0] === PESAN_JARINGAN, b.diucap);
     const c = buatDunia({ kodeJawab: 429, badanJawab: { jawaban: "Tunggu sebentar, Zanite baru saja menjawab.", jenis: "batas" } });
     await c.mulai(); c.ucap("Zanite jelasin sekitar"); await c.maju(700 + 1100);
-    cek("429 dengan JSON: kalimat server diucapkan", c.diucap.length === 1 && c.diucap[0] === "Tunggu sebentar, Zanite baru saja menjawab.", c.diucap);
+    cek("429 dengan JSON: kalimat server diucapkan", c.diucap.length === 1 && c.diucap[0] === "Tunggu sebentar, Zanit baru saja menjawab.", c.diucap);
     const e = buatDunia({ kodeJawab: 200, badanJawab: { aneh: 1 } });
     await e.mulai(); e.ucap("Zanite jelasin sekitar"); await e.maju(700 + 1100);
     cek("JSON tanpa 'jawaban': pesan jaringan", e.diucap.length === 1 && e.diucap[0] === PESAN_JARINGAN, e.diucap);
@@ -548,7 +550,7 @@ async function tes(nama, fn) {
     await d.maju(1);
     cek("restart ke-3", d.SRs.length === 4);
     d.sr().onerror({ error: "not-allowed" }); d.sr().onend(); await d.maju(30000);
-    cek("izin ditolak: diucapkan sekali", d.diucap.length === 1 && d.diucap[0] === "Izin mikrofon ditolak, Zanite mati.", d.diucap);
+    cek("izin ditolak: diucapkan sekali", d.diucap.length === 1 && d.diucap[0] === "Izin mikrofon ditolak, Zanit mati.", d.diucap);
     cek("izin ditolak: tidak restart", d.SRs.length === 4);
     d.ucap("Zanite", true); await d.maju(2000);
     cek("izin ditolak: Zanite mati total", d.bips === 0);
@@ -608,7 +610,7 @@ async function tes(nama, fn) {
     await d.maju(1190);
     cek("mock: belum menjawab sebelum 1,2 dtk", d.diucap.length === 0);
     await d.maju(20);
-    cek("mock: jawaban tetap diucapkan sesudah 1,2 dtk", d.diucap.length === 1 && d.diucap[0].startsWith("Ini jawaban contoh dari Zanite"), d.diucap);
+    cek("mock: jawaban tetap diucapkan sesudah 1,2 dtk", d.diucap.length === 1 && d.diucap[0].startsWith("Ini jawaban contoh dari Zanit."), d.diucap);
   });
 
   await tes("pilihSuaraIndonesia: id dan in", async () => {
@@ -1011,7 +1013,7 @@ async function tes(nama, fn) {
     d.ucap("Janit"); await d.maju(800 + 150 + DURASI_BICARA + 600);     // dua langkah, sesudah ekor 500 ms balasan
     d.ucap("itu apa di depan?"); await d.maju(1300 + 1000);                // jawaban
     const L = d.ctx.Zanite.laporan();
-    cek("header: versi, userAgent, suara + bahasa, TAIL/DIAM/LEMAH", /versi: zanite-app-10/.test(L) && /userAgent: UA-uji/.test(L) && /suara: Suara Indonesia \(in-ID\)/.test(L) && /TAIL_MS: 500/.test(L) && /DIAM_MS: 800/.test(L) && /LEMAH_MS: 1200/.test(L), L.slice(0, 400));
+    cek("header: versi, userAgent, suara + bahasa, TAIL/DIAM/LEMAH", /versi: zanite-app-11/.test(L) && /userAgent: UA-uji/.test(L) && /suara: Suara Indonesia \(in-ID\)/.test(L) && /TAIL_MS: 500/.test(L) && /DIAM_MS: 800/.test(L) && /LEMAH_MS: 1200/.test(L), L.slice(0, 400));
     cek("hitungan: wake per tipe", /wake per tipe: .*=\d/.test(L), L);
     for (const k of ["gema dibuang", "transkrip diterima saat app bicara", "wake saat app bicara", "peringatan ditahan saat fokus", "selesai-paksa", "pengenal restart", "galat pengenal per jenis", "permintaan terkirim: 1", "jawaban per jenis: jawaban=1", "jawaban usang dibuang: 0", "bip gagal: 0"])
       cek("hitungan memuat: " + k, L.includes(k), k);
@@ -1253,6 +1255,71 @@ async function tes(nama, fn) {
     cek("Berhenti saat jendela terbuka: tanpa pesan", !e.diucap.includes(TAK_TERDENGAR), e.diucap);
   });
 
+  await tes("lafal 'Zanit': hanya suara yang diubah, bahan gema tetap 'Zanite'; gema 'zanit' tidak membangunkan", async () => {
+    const d = buatDunia();
+    await d.mulai();
+    const bahan = [];                                     // teks yang dicatat suara.js untuk penyaring gema
+    const asli = d.ctx.Zanite.bicaraPantau;
+    d.ctx.Zanite.bicaraPantau = (u, teks, ...lain) => { bahan.push(teks); return asli(u, teks, ...lain); };
+
+    d.jalankan('ucapkanSistem("Panggil zanite, ZANITE. Zanitenya.")');
+    cek("ucapkanSistem: kata utuh saja, huruf apa pun", d.diucap[0] === "Panggil Zanit, Zanit. Zanitenya.", d.diucap);
+    await d.maju(DURASI_BICARA + 600);
+    d.peringatan("Zanite uji");
+    cek("ucapkan: 'Zanit'", d.diucap[1] === "Zanit uji", d.diucap);
+    cek("bahan gema memakai teks asli", bahan.join(" | ") === "Panggil zanite, ZANITE. Zanitenya. | Zanite uji", bahan);
+    await d.maju(DURASI_BICARA + 600);
+
+    d.ucap("Janet", true); await d.maju(150 + DURASI_BICARA + 6100);
+    cek("ucapkanZanite: pesan 'tidak terdengar' berbunyi 'Zanit'", d.synth.sedang && d.synth.sedang.text === "Maaf, tidak terdengar. Panggil Zanit lagi.", d.diucap);
+    cek("bahan gemanya tetap 'Zanite'", bahan[bahan.length - 1] === "Maaf, tidak terdengar. Panggil Zanite lagi.", bahan);
+    const dibuang = d.ctx.Zanite._uji.hitung.gemaDibuang;
+    d.ucap("panggil zanit lagi", false);
+    d.ucap("zanit", true); await d.maju(10);
+    cek("selama kalimat berbunyi: keduanya gema, tidak membangunkan", d.ctx.Zanite._uji.hitung.gemaDibuang === dibuang + 2 && d.bips === 1, [d.ctx.Zanite._uji.hitung.gemaDibuang - dibuang, d.bips]);
+    await d.maju(DURASI_BICARA + 600);
+    d.ucap("zanit", true); await d.maju(10);
+    cek("sesudah kalimat selesai: 'zanit' dari pengguna menyala", d.bips === 2, d.bips);
+  });
+
+  await tes("putaran 'tidak terdengar': suara app sendiri (ejaan apa pun) tidak membuka jendela baru", async () => {
+    const d = buatDunia();
+    await d.mulai();
+    d.ucap("Janet", true); await d.maju(150 + DURASI_BICARA + 6100);
+    cek("pesan sedang berbunyi", d.synth.sedang && d.synth.sedang.text === TAK_TERDENGAR, d.diucap);
+    // hanya suara app yang didengar pengenal: hasil yang tumbuh, lalu potongan terpisah
+    const i = d.ucap("maaf tidak terdengar panggil", false); await d.maju(100);
+    d.ucap("maaf tidak terdengar panggil janet", false, i); await d.maju(200);
+    d.ucap("maaf tidak terdengar panggil janet lagi", true, i); await d.maju(100);
+    d.ucap("zanet", true); await d.maju(100);
+    d.ucap("za net", true); await d.maju(350);
+    d.ucap("janet", true);                              // dalam ekor 500 ms sesudah pesan selesai
+    cek("masih dalam ekor", d.synth.sedang === null, d.diucap);
+    await d.maju(20000);
+    cek("tidak ada jendela baru: satu bip, satu balasan, pesan sekali, tanpa permintaan", d.bips === 1 && d.diucap.filter((x) => x === BALAS).length === 1 && d.diucap.filter((x) => x === TAK_TERDENGAR).length === 1 && d.zanite().length === 0 && d.status.textContent === "Zanite aktif", [d.bips, d.diucap, d.status.textContent]);
+    d.ucap("janet", true); await d.maju(10);
+    cek("sesudahnya 'janet' dari pengguna menyala", d.bips === 2, d.bips);
+  });
+
+  await tes("hasil telat sesudah ekor: suara app tidak membangunkan; panggilan di ujung hasil yang sama menyala", async () => {
+    for (const [akhir, bip] of [["", 1], [" zanit", 2]]) {
+      const d = buatDunia();
+      await d.mulai();
+      d.ucap("Janet", true); await d.maju(150 + DURASI_BICARA + 100);
+      d.ucap("oh", true); await d.maju(6000);              // jendela berisi hasil: pengenal tidak dimulai ulang
+      const dibuang = d.ctx.Zanite._uji.hitung.gemaDibuang;
+      const i = d.ucap("maaf tidak terdengar", false);     // mulai saat pesan berbunyi, jadi disaring
+      cek("persiapan: pesan berbunyi, awal hasil disaring, satu pengenal", d.synth.sedang && d.synth.sedang.text === TAK_TERDENGAR && d.ctx.Zanite._uji.hitung.gemaDibuang === dibuang + 1 && d.SRs.length === 1, [d.diucap, d.SRs.length]);
+      await d.maju(DURASI_BICARA + 700);                   // pesan dan ekornya sudah lewat
+      d.ucap("maaf tidak terdengar panggil janet lagi" + akhir, true, i); await d.maju(10);
+      cek("final telat" + akhir + ": bip " + bip, d.bips === bip, d.bips);
+      if (!akhir) {
+        await d.maju(20000);
+        cek("tanpa jendela baru, pesan sekali", d.bips === 1 && d.diucap.filter((x) => x === BALAS).length === 1 && d.diucap.filter((x) => x === TAK_TERDENGAR).length === 1, d.diucap);
+      }
+    }
+  });
+
   await tes("'Sebentar.' sekali di 2500 ms; tidak bila jawaban lebih cepat; peringatan t3 tetap memotong", async () => {
     const d = buatDunia({ tundaJawab: 6000 });
     await d.mulai();
@@ -1305,7 +1372,7 @@ async function tes(nama, fn) {
     const u = d.unggah()[0];
     cek("bentuk: POST teks polos ke /api/zanite/log?sesi=", u.url === "/api/zanite/log?sesi=sesi-uji" && u.init.method === "POST" && u.init.headers["Content-Type"] === "text/plain;charset=UTF-8", [u.url, u.init.headers]);
     const b1 = d.badan(u);
-    cek("unggahan pertama: dari=1, kepala (header + hitungan), baris, tanpa penutup", b1.dari === 1 && b1.kepala.startsWith("== LOG ZANITE ==\nversi: zanite-app-10") && b1.kepala.includes("== HITUNGAN ==") && b1.baris.length > 0 && b1.akhir === undefined && !u.url.includes("akhir"), [b1.dari, b1.baris.length]);
+    cek("unggahan pertama: dari=1, kepala (header + hitungan), baris, tanpa penutup", b1.dari === 1 && b1.kepala.startsWith("== LOG ZANITE ==\nversi: zanite-app-11") && b1.kepala.includes("== HITUNGAN ==") && b1.baris.length > 0 && b1.akhir === undefined && !u.url.includes("akhir"), [b1.dari, b1.baris.length]);
     cek("sejak awal sesi: baris mulai() ikut", /mulai\(\) oleh/.test(b1.baris[0]), b1.baris[0]);
     d.ctx.Zanite.catat("PENANDA-KEDUA");
     await d.maju(60000);
@@ -1321,7 +1388,7 @@ async function tes(nama, fn) {
     await d.maju(20000);
     cek("dikirim sekali sesudah jarak 20 dtk, memuat baris berhenti()", d.unggah().length === 3 && d.unggah()[2].t - d.unggah()[1].t >= 20000 && /berhenti\(\) oleh berhentiKamera/.test(d.unggah()[2].init.body), d.unggah().map((c) => c.t - t0));
     const b3 = d.badan(d.unggah()[2]);
-    cek("Berhenti: penutup berisi header + hitungan, ditandai akhir=1", d.unggah()[2].url.endsWith("&akhir=1") && /^\n== AKHIR ==\nversi: zanite-app-10/.test(b3.akhir) && b3.akhir.includes("== HITUNGAN ==") && b3.dari === b2.dari + b2.baris.length, [d.unggah()[2].url, b3.dari]);
+    cek("Berhenti: penutup berisi header + hitungan, ditandai akhir=1", d.unggah()[2].url.endsWith("&akhir=1") && /^\n== AKHIR ==\nversi: zanite-app-11/.test(b3.akhir) && b3.akhir.includes("== HITUNGAN ==") && b3.dari === b2.dari + b2.baris.length, [d.unggah()[2].url, b3.dari]);
     await d.maju(200000);
     cek("sesudah berhenti: tidak ada unggahan berkala", d.unggah().length === 3, d.unggah().length);
 

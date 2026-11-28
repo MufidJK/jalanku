@@ -18,6 +18,12 @@ function pilihSuaraIndonesia() {
   return daftar.find((v) => /^(id|in)([-_]|$)/i.test(v.lang)) || null;
 }
 
+// Hanya untuk teks yang diberikan ke SpeechSynthesisUtterance: TTS HP membaca "Zanite" dengan "te" di ujung,
+// padahal kata bangunnya "Zanit". Teks lain (layar, log, bahan penyaring gema) tetap "Zanite".
+function lafalUcapan(teks) {
+  return String(teks).replace(/\bzanite\b/gi, "Zanit");
+}
+
 // Dipanggil saat tombol Mulai ditekan: "membuka" suara di HP.
 function bukaSuara() {
   if (!("speechSynthesis" in window)) {
@@ -84,7 +90,7 @@ function ucapkan(peringatan) {
       return; // tingkat rendah tidak memotong dan tidak menumpuk antrean
     }
 
-    const u = new SpeechSynthesisUtterance(peringatan.pesan);
+    const u = new SpeechSynthesisUtterance(lafalUcapan(peringatan.pesan));
     u.lang = "id-ID";
     u.rate = pengaturanSuara.rate;
     u.volume = pengaturanSuara.volume;
@@ -106,7 +112,7 @@ function ucapkanSistem(teks) {
   const synth = window.speechSynthesis;
   sintesisDibatalkan();
   synth.cancel();
-  const u = new SpeechSynthesisUtterance(teks);
+  const u = new SpeechSynthesisUtterance(lafalUcapan(teks));
   u.lang = "id-ID";
   u.rate = pengaturanSuara.rate;
   u.volume = pengaturanSuara.volume;
@@ -192,7 +198,7 @@ function ucapkanZanite(teks, label) {
       percobaan += 1;
       const saya = ++token;
       sudahMulai = false;
-      const u = new SpeechSynthesisUtterance(teks);
+      const u = new SpeechSynthesisUtterance(lafalUcapan(teks));
       u.lang = "id-ID";
       u.rate = pengaturanSuara.rate;
       u.volume = pengaturanSuara.volume;
