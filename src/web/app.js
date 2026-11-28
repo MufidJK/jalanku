@@ -21,6 +21,10 @@ const ctx = overlay.getContext("2d");
 const LEBAR_KIRIM = 640;
 const KUALITAS_JPEG = 0.7;
 const MODE_MOCK = new URLSearchParams(location.search).get("mock") === "1";
+// "laptop" (server) atau "hp" (di browser): lihat otak-config.js. Mock menang atas keduanya.
+const OTAK = pilihOtak(globalThis.JALANKU_OTAK);
+const PAKAI_OTAK_HP = OTAK === "hp" && !MODE_MOCK;
+const MODE_DEBUG = new URLSearchParams(location.search).get("debug") === "1"; // penanda di pil info
 const WARNA = { 0: "#14773A", 1: "#1565C0", 2: "#F5C400", 3: "#C62828" };
 // Ikon SVG konstan (bukan data pengguna), warna ikut teks lewat currentColor.
 const SVG_IKON =
@@ -203,16 +207,22 @@ function gambarOverlay(balasan) {
 }
 
 // --- Ambil frame ---
+// Gambar frame kamera ke kanvas selebar LEBAR_KIRIM. false: video belum siap.
+function gambarKanvas() {
+  const w = kamera.videoWidth;
+  const h = kamera.videoHeight;
+  if (!w || !h) return false;
+  kanvas.width = LEBAR_KIRIM;
+  kanvas.height = Math.round((h * LEBAR_KIRIM) / w);
+  kanvas
+    .getContext("2d")
+    .drawImage(kamera, 0, 0, kanvas.width, kanvas.height);
+  return true;
+}
+
 function ambilJpeg() {
   return new Promise((resolve) => {
-    const w = kamera.videoWidth;
-    const h = kamera.videoHeight;
-    if (!w || !h) return resolve(null);
-    kanvas.width = LEBAR_KIRIM;
-    kanvas.height = Math.round((h * LEBAR_KIRIM) / w);
-    kanvas
-      .getContext("2d")
-      .drawImage(kamera, 0, 0, kanvas.width, kanvas.height);
+    if (!gambarKanvas()) return resolve(null);
     kanvas.toBlob(resolve, "image/jpeg", KUALITAS_JPEG);
   });
 }
@@ -290,12 +300,48 @@ function tampilkanBalasan(balasan, latensiMs) {
     "jalur: " + statusJalur.replace("_", " ") + " " + persen + "%";
   info.textContent = "";
   info.append(
-    (MODE_MOCK ? "MOCK | " : "") +
+    (MODE_MOCK ? "MOCK | " : "") + awalanInfo(OTAK, MODE_DEBUG) +
       "Frame " + jumlah + " | " + Math.round(latensiMs) + " ms | objek: " +
       balasan.objek.length + " | ",
     spanJalur,
     " | suara: " + namaSuara
   );
+}
+
+// --- Otak HP bermasalah (padanan tandaiServerBermasalah di server.js) ---
+let modelBermasalah = false;
+
+function tandaiModelBermasalah(alasan) {
+  setStatus("Model bermasalah", null, alasan);
+  setZona(null, 0);
+  gambarOverlay(null);
+  if (!modelBermasalah) {
+    modelBermasalah = true;
+    ucapkanSistem("Model bermasalah"); // diucapkan sekali
+  }
+}
+
+// Dipanggil sebelum kamera diambil. "siap", "gagal-model", atau "usang"
+// (halaman tersembunyi selagi memuat: jangan buka kamera, tekan Mulai lagi).
+async function muatOtakHp() {
+  const gen = generasi;
+  bukaSuara(); // selagi masih dalam ketukan Mulai; memuat bisa lama
+  setStatus("Memuat model…", null);
+  try {
+    await siapkanOtakHp();
+  } catch (err) {
+    if (gen !== generasi) {
+      setStatus("Tekan Mulai.", null);
+      return "usang";
+    }
+    tandaiModelBermasalah(err.message);
+    return "gagal-model";
+  }
+  if (gen !== generasi) {
+    setStatus("Tekan Mulai.", null);
+    return "usang";
+  }
+  return "siap";
 }
 
 // Loop menjadwalkan dirinya sendiri: frame berikutnya dikirim begitu balasan
@@ -314,7 +360,8 @@ async function siklus() {
   generasiSiklus = gen;
   let berhasil = false;
   try {
-    const jpeg = await ambilJpeg();
+    // Otak HP membaca piksel kanvas langsung: tanpa JPEG.
+    const jpeg = PAKAI_OTAK_HP ? gambarKanvas() : await ambilJpeg();
     if (!jpeg || !jalan) return;
     jumlah += 1;
     const t0 = performance.now();
@@ -322,6 +369,17 @@ async function siklus() {
     if (MODE_MOCK) {
       balasan = await ambilMock();
       if (gen !== generasi) return; // usang (dari sebelum jeda/Berhenti): buang
+    } else if (PAKAI_OTAK_HP) {
+      try {
+        balasan = await prosesFrameHp(kanvas, SESI);
+      } catch (err) {
+        if (gen !== generasi) return; // usang: jangan tampilkan atau ucapkan
+        tandaiModelBermasalah(err.message);
+        resetBanner();
+        return;
+      }
+      if (gen !== generasi) return; // usang (dari sebelum jeda/Berhenti): buang
+      modelBermasalah = false;
     } else {
       balasan = await kirimKeServer(jpeg);
       if (gen !== generasi) return; // usang (dari sebelum jeda/Berhenti): buang
@@ -406,11 +464,16 @@ async function ambilKamera() {
   return true;
 }
 
-// Hasil: "jalan", "gagal" (status "Kamera gagal: ..." sudah tampil), "usang".
+// Hasil: "jalan", "gagal" (status "Kamera gagal: ..." sudah tampil),
+// "gagal-model" (otak HP; status "Model bermasalah" sudah tampil), "usang".
 async function mulaiKamera() {
   if (sedangMulai) return "usang"; // ketukan ganda saat masih menunggu
   sedangMulai = true;
   try {
+    if (PAKAI_OTAK_HP) {
+      const muat = await muatOtakHp();
+      if (muat !== "siap") return muat;
+    }
     if (!(await ambilKamera())) return "usang";
     aktif = true;
     layarAwal.hidden = true;
