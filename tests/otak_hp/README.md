@@ -27,7 +27,7 @@ Yang TIDAK diuji di sini: pengecilan gambar kamera di browser dan WebGPU/wasm di
 
 Uji unit (tanpa gambar val):
 
-- `node --test tests\otak_hp\inti.test.mjs tests\otak_hp\paritas.test.mjs`
+- `node --test tests\otak_hp\inti.test.mjs tests\otak_hp\paritas.test.mjs tests\otak_hp\otak_hp.test.mjs`
 - `venv\Scripts\python -m pytest tests\otak_hp -q`
 
 Hanya val. Test set dan lokasi test tidak pernah dipakai. `data/` tidak masuk Git (frame bisa memuat wajah orang).
