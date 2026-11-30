@@ -94,7 +94,7 @@ function buatDunia(opsi = {}) {
       if (sig) sig.addEventListener("abort", () => { if (!beres) { beres = true; reject(Object.assign(new Error("abort"), { name: "AbortError" })); } });
       if (p.endsWith("/api/status")) {
         if (o.statusGagal) return setT(() => { beres = true; reject(new TypeError("Failed to fetch")); }, 0);
-        return setT(() => { beres = true; resolve({ ok: true, json: async () => ({ siap: true, versi_kontrak: 1, zanite: o.statusZanite }) }); }, 0);
+        return setT(() => { beres = true; resolve({ ok: true, json: async () => ({ siap: true, versi_kontrak: 1, zanite: o.statusZanite }) }); }, o.tundaStatus || 0);
       }
       if (p.includes("/api/zanite/log")) {
         const kode = o.kodeLog || 200;
@@ -146,7 +146,8 @@ function buatDunia(opsi = {}) {
   vm.createContext(ctx);
   const muat = (kode, nama) => vm.runInContext(kode, ctx, { filename: nama });
   muat(`let generasi = 0; let SESI = "sesi-uji"; const MODE_MOCK = ${o.mock ? "true" : "false"}; const ALAMAT_SERVER = "";
-        function ambilJpeg() { return Promise.resolve({ blobPalsu: true }); }`, "prelude");
+        function ambilJpeg() { return Promise.resolve({ blobPalsu: true }); }
+        ${o.otakHp === undefined ? "" : "const PAKAI_OTAK_HP = " + !!o.otakHp + ";"}`, "prelude");
   for (const f of ["suara.js", "mock.js", "zanite-cocok.js", "zanite-aturan.js", "zanite.js"]) muat(fs.readFileSync(path.join(WEB, f), "utf8"), f);
 
   const sr = () => D.SRs[D.SRs.length - 1];
@@ -1013,7 +1014,7 @@ async function tes(nama, fn) {
     d.ucap("Janit"); await d.maju(800 + 150 + DURASI_BICARA + 600);     // dua langkah, sesudah ekor 500 ms balasan
     d.ucap("itu apa di depan?"); await d.maju(1300 + 1000);                // jawaban
     const L = d.ctx.Zanite.laporan();
-    cek("header: versi, userAgent, suara + bahasa, TAIL/DIAM/LEMAH", /versi: zanite-app-11/.test(L) && /userAgent: UA-uji/.test(L) && /suara: Suara Indonesia \(in-ID\)/.test(L) && /TAIL_MS: 500/.test(L) && /DIAM_MS: 800/.test(L) && /LEMAH_MS: 1200/.test(L), L.slice(0, 400));
+    cek("header: versi, userAgent, suara + bahasa, TAIL/DIAM/LEMAH", /versi: zanite-app-12/.test(L) && /userAgent: UA-uji/.test(L) && /suara: Suara Indonesia \(in-ID\)/.test(L) && /TAIL_MS: 500/.test(L) && /DIAM_MS: 800/.test(L) && /LEMAH_MS: 1200/.test(L), L.slice(0, 400));
     cek("hitungan: wake per tipe", /wake per tipe: .*=\d/.test(L), L);
     for (const k of ["gema dibuang", "transkrip diterima saat app bicara", "wake saat app bicara", "peringatan ditahan saat fokus", "selesai-paksa", "pengenal restart", "galat pengenal per jenis", "permintaan terkirim: 1", "jawaban per jenis: jawaban=1", "jawaban usang dibuang: 0", "bip gagal: 0"])
       cek("hitungan memuat: " + k, L.includes(k), k);
@@ -1386,7 +1387,7 @@ async function tes(nama, fn) {
     const u = d.unggah()[0];
     cek("bentuk: POST teks polos ke /api/zanite/log?sesi=", u.url === "/api/zanite/log?sesi=sesi-uji" && u.init.method === "POST" && u.init.headers["Content-Type"] === "text/plain;charset=UTF-8", [u.url, u.init.headers]);
     const b1 = d.badan(u);
-    cek("unggahan pertama: dari=1, kepala (header + hitungan), baris, tanpa penutup", b1.dari === 1 && b1.kepala.startsWith("== LOG ZANITE ==\nversi: zanite-app-11") && b1.kepala.includes("== HITUNGAN ==") && b1.baris.length > 0 && b1.akhir === undefined && !u.url.includes("akhir"), [b1.dari, b1.baris.length]);
+    cek("unggahan pertama: dari=1, kepala (header + hitungan), baris, tanpa penutup", b1.dari === 1 && b1.kepala.startsWith("== LOG ZANITE ==\nversi: zanite-app-12") && b1.kepala.includes("== HITUNGAN ==") && b1.baris.length > 0 && b1.akhir === undefined && !u.url.includes("akhir"), [b1.dari, b1.baris.length]);
     cek("sejak awal sesi: baris mulai() ikut", /mulai\(\) oleh/.test(b1.baris[0]), b1.baris[0]);
     d.ctx.Zanite.catat("PENANDA-KEDUA");
     await d.maju(60000);
@@ -1402,7 +1403,7 @@ async function tes(nama, fn) {
     await d.maju(20000);
     cek("dikirim sekali sesudah jarak 20 dtk, memuat baris berhenti()", d.unggah().length === 3 && d.unggah()[2].t - d.unggah()[1].t >= 20000 && /berhenti\(\) oleh berhentiKamera/.test(d.unggah()[2].init.body), d.unggah().map((c) => c.t - t0));
     const b3 = d.badan(d.unggah()[2]);
-    cek("Berhenti: penutup berisi header + hitungan, ditandai akhir=1", d.unggah()[2].url.endsWith("&akhir=1") && /^\n== AKHIR ==\nversi: zanite-app-11/.test(b3.akhir) && b3.akhir.includes("== HITUNGAN ==") && b3.dari === b2.dari + b2.baris.length, [d.unggah()[2].url, b3.dari]);
+    cek("Berhenti: penutup berisi header + hitungan, ditandai akhir=1", d.unggah()[2].url.endsWith("&akhir=1") && /^\n== AKHIR ==\nversi: zanite-app-12/.test(b3.akhir) && b3.akhir.includes("== HITUNGAN ==") && b3.dari === b2.dari + b2.baris.length, [d.unggah()[2].url, b3.dari]);
     await d.maju(200000);
     cek("sesudah berhenti: tidak ada unggahan berkala", d.unggah().length === 3, d.unggah().length);
 
@@ -1744,6 +1745,108 @@ async function tes(nama, fn) {
     f.ucap("janit jelasin sekitar", true);
     await f.maju(1500);
     cek("app diam, kata bangun di awal: wake + perintah", f.zanite().length === 1 && dikirim(f)[0] === "jelasin sekitar", dikirim(f));
+  });
+
+  // ---- mode HP online (otak di browser, Zanite di fungsi Vercel)
+  await tes("petunjuk deteksi HP: ikut di badan hanya bila kaitnya mengembalikan isi", async () => {
+    const kirim = async (kait) => {
+      const d = buatDunia();
+      if (kait) d.jalankan(kait);
+      await d.mulai(); d.ucap("Zanite jelasin sekitar"); await d.maju(700 + 200);
+      return JSON.parse(d.zanite()[0].init.body);
+    };
+    const tanpa = await kirim(null);
+    cek("kait tidak ada: badan hanya teks + gambar", Object.keys(tanpa).join() === "teks,gambar", tanpa);
+    const nol = await kirim("function deteksiUntukZanite() { return null; }");
+    cek("kait null: tanpa kunci deteksi", Object.keys(nol).join() === "teks,gambar", nol);
+    const isi = { objek: [{ kelas: "pohon", posisi: "kiri", jarak: "dekat" }], peringatan: { pesan: "Pohon di kiri, dekat" } };
+    const ada = await kirim(`function deteksiUntukZanite() { return ${JSON.stringify(isi)}; }`);
+    cek("kait berisi: deteksi ikut apa adanya", JSON.stringify(ada.deteksi) === JSON.stringify(isi) && ada.teks === "jelasin sekitar" && ada.gambar === "QUJD", ada);
+  });
+
+  await tes("otak HP: log tidak pernah diunggah otomatis, Salin log tetap jalan", async () => {
+    for (const beaconTolak of [false, true]) {
+      const d = buatDunia({ otakHp: true, beaconTolak });
+      await d.mulai();
+      for (let i = 0; i < 100; i++) d.ctx.Zanite.catat("y".repeat(400));   // pemicu ukuran
+      await d.maju(130000);                                                // pengatur berkala
+      d.ls.pagehide();                                                     // halaman ditutup
+      d.ctx.Zanite.berhenti("uji"); await d.maju(100000);                  // penutup
+      cek("tidak ada fetch ke /api/zanite/log (beaconTolak=" + beaconTolak + ")", d.unggah().length === 0, d.unggah().length);
+      cek("tidak ada sendBeacon", d.beacon.length === 0, d.beacon.length);
+      d.tombolLog.ls.click(); await d.maju(10);
+      cek("Salin log tetap menyalin", d.papanKlip.length === 1 && d.papanKlip[0].startsWith("== LOG ZANITE ==") && d.papanKlip[0].includes("berhenti() oleh uji"), d.papanKlip.length);
+    }
+    const e = buatDunia({ otakHp: false });
+    await e.mulai(); await e.maju(60010); e.ls.pagehide();
+    cek("otak laptop: tetap diunggah seperti sebelumnya", e.unggah().length === 1 && e.beacon.length === 1, [e.unggah().length, e.beacon.length]);
+  });
+
+  await tes("cek status: otak HP menunggu 8 dtk (cold start fungsi online), laptop tetap 3 dtk", async () => {
+    const d = buatDunia({ otakHp: true, tundaStatus: 7900 });
+    const p = d.ctx.Zanite.mulai();
+    await d.maju(7899);
+    cek("7899 ms: belum dibatalkan", d.fetchCalls[0].init.signal.aborted === false);
+    await d.maju(10); await p;
+    cek("jawaban di 7900 ms: Zanite hidup", d.SRs.length === 1 && d.sr().started, d.SRs.length);
+
+    const e = buatDunia({ otakHp: true, tundaStatus: 9000 });
+    const q = e.ctx.Zanite.mulai();
+    await e.maju(7999);
+    cek("7999 ms: belum dibatalkan", e.fetchCalls[0].init.signal.aborted === false);
+    await e.maju(2);
+    cek("8000 ms: dibatalkan", e.fetchCalls[0].init.signal.aborted === true);
+    await e.maju(2000); await q;
+    cek("tidak dijawab 8 dtk: Zanite belum hidup", e.SRs.length === 0, e.SRs.length);
+    e.o.tundaStatus = 0;
+    await e.maju(30000);
+    cek("fungsi sudah bangun: cek ulang menghidupkan Zanite", e.SRs.length === 1 && e.sr().started, e.SRs.length);
+
+    const f = buatDunia({ tundaStatus: 9000 });
+    const r = f.ctx.Zanite.mulai();
+    await f.maju(2999);
+    cek("laptop 2999 ms: belum dibatalkan", f.fetchCalls[0].init.signal.aborted === false);
+    await f.maju(2);
+    cek("laptop 3000 ms: dibatalkan seperti sebelumnya", f.fetchCalls[0].init.signal.aborted === true);
+    await f.maju(7000); await r;
+  });
+
+  await tes("otak HP: cek status tanpa jawaban diulang (online lagi atau tiap 30 dtk)", async () => {
+    const cekStatus = (d) => d.fetchCalls.filter((c) => c.url.endsWith("/api/status")).length;
+
+    const d = buatDunia({ otakHp: true, statusGagal: true });
+    await d.mulai();
+    cek("offline: Zanite belum hidup, mikrofon tidak dibuka", d.SRs.length === 0 && cekStatus(d) === 1, [d.SRs.length, cekStatus(d)]);
+    await d.maju(65000);
+    cek("masih offline: diulang tiap 30 dtk, tetap tanpa mikrofon dan tanpa ucapan", cekStatus(d) === 3 && d.SRs.length === 0 && d.diucap.length === 0, [cekStatus(d), d.SRs.length]);
+    d.o.statusGagal = false;
+    await d.maju(30000);
+    cek("tersambung: Zanite hidup", d.SRs.length === 1 && d.sr().started && cekStatus(d) === 4, [d.SRs.length, cekStatus(d)]);
+    await d.maju(120000);
+    cek("sesudah hidup: tidak diulang lagi", cekStatus(d) === 4, cekStatus(d));
+
+    const e = buatDunia({ otakHp: true, statusGagal: true });
+    await e.mulai();
+    e.o.statusGagal = false;
+    e.ls.online && e.ls.online(); await e.maju(10);
+    cek("event online: langsung dicek lagi", e.SRs.length === 1 && cekStatus(e) === 2, [e.SRs.length, cekStatus(e)]);
+    await e.maju(90000);
+    cek("pengatur 30 dtk dibatalkan", cekStatus(e) === 2, cekStatus(e));
+
+    const f = buatDunia({ otakHp: true, statusGagal: true });
+    await f.mulai();
+    f.ctx.Zanite.berhenti("berhentiKamera (Berhenti)");
+    f.o.statusGagal = false;
+    f.ls.online && f.ls.online(); await f.maju(90000);
+    cek("Berhenti: tidak diulang", cekStatus(f) === 1 && f.SRs.length === 0, [cekStatus(f), f.SRs.length]);
+
+    const g = buatDunia({ otakHp: true, statusZanite: false });
+    await g.mulai(); await g.maju(90000);
+    cek("server menjawab zanite:false: tidak diulang", cekStatus(g) === 1 && g.SRs.length === 0, cekStatus(g));
+
+    const h = buatDunia({ statusGagal: true });
+    await h.mulai(); h.o.statusGagal = false; h.ls.online && h.ls.online(); await h.maju(90000);
+    cek("laptop: tidak diulang, seperti sebelumnya", cekStatus(h) === 1 && h.SRs.length === 0, cekStatus(h));
   });
 
   console.log("alur zanite: " + (total - gagal) + "/" + total + " lulus");

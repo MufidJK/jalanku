@@ -346,6 +346,20 @@ function lupakanModelBermasalah() {
   nomorUcapModel += 1;
 }
 
+// Simpan seluruh build untuk dipakai offline. Baru sesudah model berhasil dimuat, supaya unduhan sw.js tidak
+// berebut dengan unduhan model pertama. sw.js hanya ada di build online (tools/bangun_hp.py).
+let swDidaftarkan = false; // paling banyak sekali per halaman
+function daftarkanServiceWorker() {
+  if (swDidaftarkan || !PAKAI_OTAK_HP || !("serviceWorker" in navigator)) return;
+  swDidaftarkan = true;
+  const gagal = (err) => console.debug("[JalanKu] service worker gagal:", err.message);
+  try {
+    navigator.serviceWorker.register("sw.js").catch(gagal);
+  } catch (err) {
+    gagal(err); // jangan sampai menggagalkan Mulai
+  }
+}
+
 // Dipanggil sebelum kamera diambil. "siap", "gagal-model", atau "usang"
 // (halaman tersembunyi selagi memuat: jangan buka kamera, tekan Mulai lagi).
 async function muatOtakHp() {
@@ -367,7 +381,29 @@ async function muatOtakHp() {
     setStatus("Tekan Mulai.", null);
     return "usang";
   }
+  daftarkanServiceWorker();
   return "siap";
+}
+
+// --- Petunjuk deteksi untuk Zanite online (zanite.js) ---
+// Server online tidak punya /api/deteksi, jadi HP mengirim hasil otaknya sendiri. Hanya kalau masih baru.
+const UMUR_DETEKSI_ZANITE_MS = 2000;
+let deteksiHp = null; // { waktu, isi } dari frame otak HP terakhir
+
+function simpanDeteksiHp(balasan) {
+  const p = balasan.peringatan;
+  deteksiHp = {
+    waktu: performance.now(),
+    isi: {
+      objek: balasan.objek.map(({ kelas, posisi, jarak }) => ({ kelas, posisi, jarak })),
+      peringatan: p ? { pesan: p.pesan } : null,
+    },
+  };
+}
+
+function deteksiUntukZanite() {
+  if (!PAKAI_OTAK_HP || !deteksiHp) return null;
+  return performance.now() - deteksiHp.waktu <= UMUR_DETEKSI_ZANITE_MS ? deteksiHp.isi : null;
 }
 
 // Loop menjadwalkan dirinya sendiri: frame berikutnya dikirim begitu balasan
@@ -416,6 +452,7 @@ async function siklus() {
     }
     if (!jalan) return; // dihentikan saat menunggu balasan
     tampilkanBalasan(balasan, performance.now() - t0);
+    if (PAKAI_OTAK_HP) simpanDeteksiHp(balasan);
     berhasil = true;
   } finally {
     sibuk = false;
@@ -531,6 +568,7 @@ function berhentiKamera() {
   perbaruiTombolModeSuara();
   hentikanLoop();
   zaniteMati("berhentiKamera (Berhenti)");
+  deteksiHp = null;
   lepasKunciLayar();
   lepasStream();
   setStatus("Tekan Mulai.", null);
@@ -776,3 +814,7 @@ document.getElementById("atur-volume").addEventListener("input", (e) => {
 });
 
 sesuaikanOverlay();
+
+// --- Build online (otak HP) ---
+// Bangunkan fungsi Zanite sejak halaman dibuka (cold start); hasil dan galatnya diabaikan.
+if (PAKAI_OTAK_HP) fetch("/api/status").catch(() => {});
