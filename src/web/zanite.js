@@ -53,7 +53,8 @@
   const ULANG_AKHIR_MAKS = 3;         // unggahan penutup (Berhenti) yang gagal diulang paling banyak sekian kali
   const PENDAR_KATA_MS = 40;          // lama kilatan penuh per kata; sesudahnya CSS meredupkannya dalam ~150 ms
   const PENDAR_TANPA_KATA_MS = 700;   // tanpa satu pun event "boundary" sekian ms sejak ucapan mulai: berdenyut pelan
-  const VERSI = "zanite-app-11";
+  const VERSI = "zanite-app-12";
+  const ULANG_STATUS_MS = 30000;      // otak HP: cek status yang tidak dijawab diulang tiap sekian ms
 
   const daftar = ZC.parseDaftar(ZC.DAFTAR_AWAL);
   const sendiriSaja = ZC.parseDaftar(ZC.SENDIRI_SAJA_AWAL);
@@ -64,6 +65,7 @@
   // ---- state
   let hidup = false;          // pengenal harus hidup (kamera jalan dan Zanite tersedia)
   let memeriksa = false;      // sedang menunggu /api/status
+  let ulangTimer = null;      // cek status berikutnya yang dijadwalkan (otak HP, belum dijawab)
   let tokenMulai = 0;
   let fatal = false;          // izin ditolak dll: tidak mencoba lagi
   let jedaPengenal = false;   // Bisu: sengaja tidak mendengar
@@ -127,6 +129,8 @@
   const modeMock = () => (typeof MODE_MOCK === "undefined" ? false : MODE_MOCK);
   const alamatServer = () => (typeof ALAMAT_SERVER === "undefined" ? "" : ALAMAT_SERVER);
   const sesi = () => (typeof SESI === "undefined" ? "default" : SESI);
+  // Otak HP (build online): log tidak pernah diunggah otomatis, hanya lewat "Salin log Zanite".
+  const otakHp = () => typeof PAKAI_OTAK_HP !== "undefined" && !!PAKAI_OTAK_HP;
   // speechSynthesis.speaking sendiri tidak dipercaya (bisa macet true); hanya dipakai bersama catatan pelacak.
   const sedangBicara = () => {
     const s = root.speechSynthesis;
@@ -282,19 +286,33 @@
   }
 
   // ---- status server
+  // true / false = jawaban server; null = tidak dijawab (jaringan, terlalu lama, galat HTTP).
   async function cekStatus() {
     if (modeMock()) return typeof ambilStatusMock === "function" ? !!ambilStatusMock().zanite : false;
     const kontrol = new AbortController();
-    const batas = setTimeout(() => kontrol.abort(), 3000);
+    const batas = setTimeout(() => kontrol.abort(), otakHp() ? 8000 : 3000);   // fungsi online bisa baru bangun (cold start)
     try {
       const res = await fetch(alamatServer() + "/api/status", { signal: kontrol.signal });
-      if (!res.ok) return false;
+      if (!res.ok) return null;
       return (await res.json()).zanite === true;
     } catch (e) {
-      return false;
+      return null;
     } finally {
       clearTimeout(batas);
     }
+  }
+
+  // Otak HP bisa dibuka offline (sw.js) atau selagi sinyal lemah: tanpa jawaban, cek lagi selama kamera jalan.
+  // Mikrofon baru dibuka sesudah server menjawab, jadi offline tidak membuat bunyi mikrofon berulang-ulang.
+  function batalkanUlangStatus() {
+    clearTimeout(ulangTimer);
+    ulangTimer = null;
+  }
+
+  function ulangiStatus() {
+    if (ulangTimer === null) return;    // tidak ada yang menunggu (mis. event "online" saat Zanite sudah hidup)
+    batalkanUlangStatus();
+    mulai("cek status diulang");
   }
 
   // ---- kesehatan pengenal: acara, denyut, dan pemulihan macet
@@ -707,13 +725,15 @@
     const jpeg = typeof ambilJpeg === "function" ? await ambilJpeg() : null;
     if (!jpeg) return { teks: PESAN_KAMERA, jenis: "kamera", alasan: "kamera" };
     const gambar = await blobKeBase64(jpeg);
+    // Otak HP: server online tidak melihat deteksi, jadi HP mengirim hasil terbarunya sebagai petunjuk (app.js).
+    const deteksi = typeof deteksiUntukZanite === "function" ? deteksiUntukZanite() : null;
     const kontrol = new AbortController();
     const batas = setTimeout(() => kontrol.abort(), WAKTU_PERMINTAAN_MS);
     try {
       const res = await fetch(alamatServer() + "/api/zanite", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Sesi": sesi() },
-        body: JSON.stringify({ teks, gambar }),
+        body: JSON.stringify(deteksi ? { teks, gambar, deteksi } : { teks, gambar }),
         signal: kontrol.signal,
       });
       let data = null;
@@ -749,13 +769,18 @@
   async function mulai(dari) {
     debug("mulai() oleh " + (dari || "?") + (hidup ? " (sudah hidup)" : "") + (memeriksa ? " (sedang memeriksa)" : ""));
     if (hidup || memeriksa || !SR) return;
+    batalkanUlangStatus();
     const token = ++tokenMulai;
     memeriksa = true;
     siapAudio();
     const ada = await cekStatus();
     memeriksa = false;
     if (token !== tokenMulai) return;   // Berhenti dipanggil saat menunggu
-    if (!ada) { debug("Zanite tidak tersedia di server"); return; }
+    if (!ada) {
+      debug("Zanite tidak tersedia di server");
+      if (ada === null && otakHp()) ulangTimer = setTimeout(ulangiStatus, ULANG_STATUS_MS);
+      return;
+    }
     hidup = true;
     fatal = false;
     izinDiucap = false;
@@ -777,6 +802,7 @@
     tokenMulai += 1;
     memeriksa = false;
     hidup = false;
+    batalkanUlangStatus();
     batalkanAlur();
     clearTimeout(restartTimer);
     restartTimer = null;
@@ -909,7 +935,7 @@
   // Baru sesudah server menjawab ok, baris keluar dari antrean. Gagal diam-diam: hanya dihitung, dicoba lagi nanti.
   function kirimLog(s, keepalive) {
     const r = antre.get(s);
-    if (!r || (r.jalan && !keepalive) || (!r.baris.length && !butuhAkhir(r))) return;
+    if (otakHp() || !r || (r.jalan && !keepalive) || (!r.baris.length && !butuhAkhir(r))) return;
     tUnggah.set(s, jam());
     const u = susunUnggah(r, keepalive ? BEACON_MAKS_BYTE : UNGGAH_MAKS_BYTE, !!keepalive);
     let batas = null, selesai = false;
@@ -947,7 +973,7 @@
   // Bila baru saja mengunggah (batas server 20 dtk), unggahan ditunda, bukan dibuang.
   // nanti: jangan kirim langsung di dalam pemanggil (dipakai pemicu ukuran dari dalam debug()).
   function jadwalUnggah(s, nanti) {
-    if (modeMock() || unggahTunda.has(s)) return;      // sudah dijadwalkan; isinya dibaca saat dikirim
+    if (otakHp() || modeMock() || unggahTunda.has(s)) return;      // sudah dijadwalkan; isinya dibaca saat dikirim
     const sisa = UNGGAH_JARAK_MS - (jam() - (tUnggah.has(s) ? tUnggah.get(s) : -Infinity));
     if (sisa <= 0 && !nanti) { kirimLog(s); return; }
     unggahTunda.set(s, setTimeout(() => { unggahTunda.delete(s); kirimLog(s); }, sisa > 0 ? sisa + 500 : 0));
@@ -961,7 +987,7 @@
   // Halaman ditutup: sendBeacon tetap terkirim sesudah halaman hilang. Belum pasti diterima, jadi baris tetap di
   // antrean; kalau halamannya ternyata hidup terus, unggahan berikutnya mengulang dan server membuang yang ganda.
   function unggahSaatTutup() {
-    if (!pernahHidup || modeMock()) return;
+    if (!pernahHidup || otakHp() || modeMock()) return;     // sendBeacon tidak lewat kirimLog
     const s = sesi(), r = antreanSesi(s);
     r.akhirMinta += 1;
     let terantre = false;
@@ -986,7 +1012,10 @@
   }
 
   try {
-    if (typeof root.addEventListener === "function") root.addEventListener("pagehide", unggahSaatTutup);
+    if (typeof root.addEventListener === "function") {
+      root.addEventListener("pagehide", unggahSaatTutup);
+      root.addEventListener("online", ulangiStatus);
+    }
   } catch (e) { /* abaikan */ }
 
   // Salin ke papan klip; kalau API-nya gagal, tampilkan teksnya di <textarea> supaya bisa dipilih manual.

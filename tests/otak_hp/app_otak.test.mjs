@@ -69,7 +69,11 @@ function elemen(catatan) {
       this.isi = bagian;
     },
     getBoundingClientRect: () => ({ top: 0, bottom: 0, width: 0 }),
-    getContext: () => ({ drawImage: () => catatan.push("drawImage"), clearRect() {} }),
+    getContext: () => ({
+      drawImage: () => catatan.push("drawImage"),
+      clearRect() {}, beginPath() {}, rect() {}, roundRect() {}, fill() {}, stroke() {}, fillText() {},
+      moveTo() {}, lineTo() {}, save() {}, restore() {}, setLineDash() {}, measureText: () => ({ width: 0 }),
+    }),
     toBlob(f) {
       catatan.push("toBlob");
       f({ jpeg: true });
@@ -111,7 +115,9 @@ function sintesisTiruan() {
 }
 
 // suaraAsli: suara.js ASLI dengan speechSynthesis tiruan, bukan fungsi suara tiruan
-function pasangApp({ search = "", siapkan, proses, suaraAsli = false } = {}) {
+// jam: { t } sebagai performance.now() yang diatur tes
+// sw: "ada" | "gagal" (register ditolak) | "melempar" (register melempar) | undefined (browser tanpa service worker)
+function pasangApp({ search = "", siapkan, proses, suaraAsli = false, jam, fetchGagal = false, sw } = {}) {
   const catatan = []; // urutan semua panggilan penting
   const el = new Map();
   const ambil = (id) => {
@@ -128,10 +134,15 @@ function pasangApp({ search = "", siapkan, proses, suaraAsli = false } = {}) {
     },
   });
   const pendengarDok = {};
+  const pendengarJendela = {};
   const jadwal = [];
   const konteks = vm.createContext({
     URLSearchParams,
-    performance,
+    performance: jam ? { now: () => jam.t } : performance,
+    fetch: (url) => {
+      catatan.push("fetch:" + url);
+      return fetchGagal ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve({ ok: true });
+    },
     location: { search },
     document: {
       getElementById: ambil,
@@ -141,8 +152,22 @@ function pasangApp({ search = "", siapkan, proses, suaraAsli = false } = {}) {
       addEventListener: (jenis, f) => (pendengarDok[jenis] = f),
       visibilityState: "visible",
     },
-    window: { innerWidth: 400, innerHeight: 800, addEventListener() {} },
+    window: {
+      innerWidth: 400,
+      innerHeight: 800,
+      addEventListener: (jenis, f) => (pendengarJendela[jenis] ||= []).push(f),
+    },
+    console: { debug: (...b) => catatan.push("debug:" + b.join(" ")) },
     navigator: {
+      ...(sw && {
+        serviceWorker: {
+          register: (url) => {
+            catatan.push("register:" + url);
+            if (sw === "melempar") throw new Error("SecurityError");
+            return sw === "gagal" ? Promise.reject(new Error("404")) : Promise.resolve({});
+          },
+        },
+      }),
       mediaDevices: {
         getUserMedia: async () => {
           catatan.push("getUserMedia");
@@ -205,6 +230,7 @@ function pasangApp({ search = "", siapkan, proses, suaraAsli = false } = {}) {
     jadwal,
     synth,
     elemenId: ambil,
+    halamanDimuat: () => (pendengarJendela.load || []).forEach((f) => f()),
     jalankanJadwal: async () => {
       for (const f of jadwal.splice(0)) await f();
     },
@@ -426,6 +452,124 @@ test("app ?mock=1&otak=hp: tetap mock, model tidak dimuat", async () => {
   assert.equal(app.hitung("prosesFrameHp"), 0);
   assert.equal(app.hitung("ambilMock"), 1);
   assert.ok(app.info().startsWith("MOCK | HP | Frame 1 | "), app.info());
+});
+
+// --- Zanite online: petunjuk deteksi dan pembangun cold start ---
+const BALASAN_POHON = {
+  ...BALASAN,
+  peringatan: { pesan: "Pohon di kiri, dekat", kelas: "pohon", posisi: "kiri", jarak: "dekat", tingkat: 2 },
+  objek: [{ kelas: "pohon", conf: 0.9, kotak: [0, 0, 1, 1], posisi: "kiri", jarak: "dekat" }],
+};
+
+test("deteksiUntukZanite: otak HP, hasil paling lama 2000 ms, hanya kolom petunjuk, hilang saat Berhenti", async () => {
+  const jam = { t: 1000 };
+  let balasan = BALASAN_POHON;
+  const app = pasangApp({ search: "?otak=hp", jam, proses: () => Promise.resolve(balasan) });
+  const petunjuk = () => JSON.stringify(app.konteks.deteksiUntukZanite());
+  assert.equal(petunjuk(), "null", "belum ada hasil");
+  await app.konteks.mulaiKamera();
+  await app.konteks.siklus();
+  const harap = JSON.stringify({
+    objek: [{ kelas: "pohon", posisi: "kiri", jarak: "dekat" }],
+    peringatan: { pesan: "Pohon di kiri, dekat" },
+  });
+  assert.equal(petunjuk(), harap);
+  jam.t += 2000;
+  assert.equal(petunjuk(), harap, "tepat 2000 ms");
+  jam.t += 1;
+  assert.equal(petunjuk(), "null", "2001 ms: basi");
+
+  balasan = BALASAN;
+  await app.konteks.siklus();
+  assert.equal(petunjuk(), JSON.stringify({ objek: [], peringatan: null }), "frame tanpa objek");
+  app.konteks.berhentiKamera();
+  assert.equal(petunjuk(), "null", "sesudah Berhenti");
+});
+
+test("deteksiUntukZanite: selalu null di mode laptop dan mock", async () => {
+  for (const search of ["", "?mock=1&otak=hp"]) {
+    const app = pasangApp({ search });
+    await app.konteks.mulaiKamera();
+    await app.konteks.siklus();
+    assert.equal(app.konteks.deteksiUntukZanite(), null, search);
+  }
+});
+
+test("fungsi Zanite dibangunkan sekali saat halaman dibuka, hanya di otak HP", async () => {
+  for (const [search, harap] of [["?otak=hp", 1], ["", 0], ["?mock=1&otak=hp", 0]]) {
+    const app = pasangApp({ search });
+    assert.equal(app.hitung("fetch:/api/status"), harap, "saat dibuka " + search);
+    await app.konteks.mulaiKamera();
+    await app.konteks.siklus();
+    assert.equal(app.hitung("fetch:"), harap, "sesudah jalan " + search);
+  }
+  const gagal = pasangApp({ search: "?otak=hp", fetchGagal: true });
+  await tunggu();
+  assert.deepEqual([gagal.hitung("ucapkan"), gagal.status()[0]], [0, ""], "gagal membangunkan: diam");
+});
+
+test("service worker: tidak saat halaman dibuka; sekali sesudah model pertama kali berhasil dimuat", async () => {
+  const muat = janji();
+  const app = pasangApp({ search: "?otak=hp", sw: "ada", siapkan: () => muat.p });
+  app.halamanDimuat();
+  assert.equal(app.hitung("register:"), 0, "tidak saat load");
+  const hasil = app.konteks.mulaiKamera();
+  await tunggu();
+  assert.equal(app.hitung("register:"), 0, "belum selagi model dimuat");
+  muat.selesai({});
+  assert.equal(await hasil, "jalan");
+  assert.equal(app.hitung("register:sw.js"), 1);
+  app.konteks.berhentiKamera();
+  assert.equal(await app.konteks.mulaiKamera(), "jalan");
+  assert.equal(app.hitung("register:"), 1, "paling banyak sekali per halaman");
+});
+
+test("service worker: tidak didaftarkan bila model gagal dimuat atau pemuatan usang", async () => {
+  let gagal = true;
+  const app = pasangApp({
+    search: "?otak=hp",
+    sw: "ada",
+    siapkan: () => (gagal ? Promise.reject(new Error("Gagal memuat model")) : Promise.resolve({})),
+  });
+  assert.equal(await app.konteks.mulaiKamera(), "gagal-model");
+  assert.equal(app.hitung("register:"), 0, "model gagal");
+  gagal = false;
+  assert.equal(await app.konteks.mulaiKamera(), "jalan");
+  assert.equal(app.hitung("register:sw.js"), 1, "pemuatan berikutnya berhasil");
+
+  const muat = janji();
+  const usang = pasangApp({ search: "?otak=hp", sw: "ada", siapkan: () => muat.p });
+  const hasil = usang.konteks.mulaiKamera();
+  await tunggu();
+  usang.sembunyikan();
+  muat.selesai({});
+  assert.equal(await hasil, "usang");
+  assert.equal(usang.hitung("register:"), 0, "halaman disembunyikan selagi memuat");
+});
+
+test("service worker: tidak pernah di mode laptop dan mock", async () => {
+  for (const search of ["", "?mock=1&otak=hp"]) {
+    const app = pasangApp({ search, sw: "ada" });
+    app.halamanDimuat();
+    assert.equal(await app.konteks.mulaiKamera(), "jalan");
+    await app.konteks.siklus();
+    assert.equal(app.hitung("register:"), 0, search);
+  }
+});
+
+test("service worker: gagal daftar hanya dicatat debug, kamera tetap jalan; tanpa dukungan tidak apa-apa", async () => {
+  for (const sw of ["gagal", "melempar"]) {
+    const app = pasangApp({ search: "?otak=hp", sw });
+    assert.equal(await app.konteks.mulaiKamera(), "jalan", sw);
+    await tunggu();
+    assert.equal(app.hitung("register:"), 1, sw);
+    assert.equal(app.hitung("debug:"), 1, sw);
+    assert.equal(app.hitung("ucapkan"), 0, sw);
+    assert.equal(app.status()[0], "Kamera aktif.", sw);
+  }
+  const tanpa = pasangApp({ search: "?otak=hp" });
+  assert.equal(await tanpa.konteks.mulaiKamera(), "jalan");
+  assert.equal(tanpa.hitung("register:"), 0);
 });
 
 test("index.html: otak-config.js paling awal; logika dan otak HP sebelum app.js", () => {

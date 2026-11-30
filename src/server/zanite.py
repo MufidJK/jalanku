@@ -87,6 +87,28 @@ PESAN_TETAP = frozenset({
     "Jalur terhalang",
 })
 
+def saring_deteksi(hasil):
+    """(objek, pesan) dari hasil deteksi: paling banyak MAKS_OBJEK_DETEKSI objek, hanya nilai dari daftar yang
+    dikenal, pesan hanya bentuk buatan logika.py; selain itu dibuang. Bukan dict -> ([], None). Tidak melempar."""
+    if not isinstance(hasil, dict):
+        return [], None
+    daftar = hasil.get("objek")
+    objek = []
+    for o in (daftar if isinstance(daftar, (list, tuple)) else [])[:MAKS_OBJEK_DETEKSI]:
+        if not isinstance(o, dict):
+            continue
+        k, p, j = o.get("kelas"), o.get("posisi"), o.get("jarak")
+        if k in KELAS_JALANKU and p in POSISI_SAH and j in JARAK_SAH:
+            objek.append((k, p, j))
+    pesan = None
+    per = hasil.get("peringatan")
+    if isinstance(per, dict):
+        m = per.get("pesan")
+        if isinstance(m, str) and (m in PESAN_TETAP or POLA_PESAN_OBJEK.fullmatch(m)):
+            pesan = m
+    return objek, pesan
+
+
 # ---------------------------------------------------------------- prompt
 
 # Skala jarak JalanKu (bagian bawah kotak benda dari atas foto). Sinkron dengan jarak_y2 di config.yaml
@@ -672,9 +694,22 @@ def catat(pesan):
             pass
 
 
+def ip_klien(request):
+    """IP untuk batas laju per klien. Di Vercel (VERCEL=1) request.client adalah proxy; IP asli ada di header yang
+    ditulis Vercel sendiri. Di tempat lain header itu bisa dipalsukan, jadi diabaikan."""
+    if os.environ.get("VERCEL") == "1":
+        for nama in ("x-real-ip", "x-vercel-forwarded-for"):
+            ip = request.headers.get(nama, "").split(",")[0].strip()
+            if ip:
+                return ip
+    return request.client.host if request.client else "?"
+
+
 class Zanite:
-    def __init__(self, penyedia, pengaturan=None, jam=time.monotonic, dir_log_hp=None):
-        """penyedia: dict {nama penyedia: Penyedia}, atau satu Penyedia yang melayani semua entri rantai, atau None."""
+    def __init__(self, penyedia, pengaturan=None, jam=time.monotonic, dir_log_hp=None, terima_deteksi_klien=False):
+        """penyedia: dict {nama penyedia: Penyedia}, atau satu Penyedia yang melayani semua entri rantai, atau None.
+        terima_deteksi_klien: hanya build Vercel (tanpa /api/deteksi); `deteksi` di badan jadi petunjuk tak tepercaya."""
+        self.terima_deteksi_klien = terima_deteksi_klien
         self.pengaturan = pengaturan or Pengaturan()
         self.penyedia = penyedia
         self.jam = jam
@@ -706,22 +741,11 @@ class Zanite:
     def siap(self):
         return self.pengaturan.aktif and bool(self._rantai_pakai())
 
-    # ---- deteksi per sesi (dari server, bukan dari klien)
+    # ---- deteksi per sesi (dari server; dari klien hanya di build Vercel, lihat terima_deteksi_klien)
 
     def catat_deteksi(self, sesi_id, hasil):
-        """Simpan objek (kelas, posisi, jarak) dan pesan peringatan terakhir sebuah sesi. Hanya nilai dari
-        daftar yang dikenal yang disimpan; selain itu dibuang."""
-        objek = []
-        for o in (hasil.get("objek") or [])[:MAKS_OBJEK_DETEKSI]:
-            k, p, j = o.get("kelas"), o.get("posisi"), o.get("jarak")
-            if k in KELAS_JALANKU and p in POSISI_SAH and j in JARAK_SAH:
-                objek.append((k, p, j))
-        pesan = None
-        per = hasil.get("peringatan")
-        if isinstance(per, dict):
-            m = per.get("pesan")
-            if isinstance(m, str) and (m in PESAN_TETAP or POLA_PESAN_OBJEK.fullmatch(m)):
-                pesan = m
+        """Simpan objek (kelas, posisi, jarak) dan pesan peringatan terakhir sebuah sesi (disaring saring_deteksi)."""
+        objek, pesan = saring_deteksi(hasil)
         kunci = kunci_sesi(sesi_id)
         self._deteksi.pop(kunci, None)
         while len(self._deteksi) >= MAKS_SESI_DETEKSI:
@@ -921,7 +945,7 @@ class Zanite:
             return self._balas(413, TEKS_TERLALU_BESAR, "cadangan", "ukuran")
 
         # 4. Batas laju (di dalam handler, bukan middleware: jalur ini benar-benar dijalankan dan diuji)
-        ip = request.client.host if request.client else "?"      # tanpa X-Forwarded-For: bisa dipalsukan
+        ip = ip_klien(request)
         alasan = self.pembatas.coba(ip, sesi)
         if alasan:
             self._log(sesi, t0, "batas", alasan)
@@ -969,8 +993,10 @@ class Zanite:
         # 7. Ucapan: dibersihkan; kosong = jelaskan sekitar
         ucapan = bersihkan_ucapan(data["teks"]) or UCAPAN_BAWAAN
 
-        # 8. Deteksi dari server (per sesi), bukan dari klien
+        # 8. Deteksi dari server (per sesi). Build Vercel tidak punya /api/deteksi: petunjuk dari HP, disaring sama.
         objek, pesan = self.ambil_deteksi(sesi)
+        if self.terima_deteksi_klien and objek is None and pesan is None and "deteksi" in data:
+            objek, pesan = saring_deteksi(data["deteksi"])
 
         # 9. Prompt + panggilan penyedia dengan batas waktu
         isi = susun_isi(ucapan, objek, pesan)
@@ -1108,8 +1134,27 @@ def buat_zanite(config, root):
     atur_berkas_log(Path(root) / "data" / "zanite" / "server.log")
     dir_log_hp = Path(root) / "data" / "zanite" / "log-hp"
 
+    def baca_env():
+        from dotenv import load_dotenv
+        load_dotenv(Path(root) / ".env")
+        return os.environ
+
+    return _rakit_zanite(pengaturan, baca_env, dir_log_hp=dir_log_hp)
+
+
+def buat_zanite_env(bagian, env=None):
+    """Untuk Vercel: bagian = bagian `zanite:` config, kunci hanya dari env (bawaan os.environ). Tanpa .env, tanpa
+    berkas log, tanpa log HP; petunjuk deteksi dari HP diterima. Tidak melempar."""
+    atur_berkas_log(None)
+    return _rakit_zanite(Pengaturan(bagian), lambda: os.environ if env is None else env, terima_deteksi_klien=True)
+
+
+def _rakit_zanite(pengaturan, baca_env, **opsi):
+    """Bagian bersama buat_zanite dan buat_zanite_env. baca_env() mengembalikan pemetaan tempat kunci dibaca lalu
+    dicabut. opsi diteruskan ke Zanite."""
+
     def jadi(penyedia):
-        return Zanite(penyedia, pengaturan, dir_log_hp=dir_log_hp)
+        return Zanite(penyedia, pengaturan, **opsi)
 
     if not pengaturan.aktif:
         catat("nonaktif (zanite.aktif: false).")
@@ -1119,9 +1164,8 @@ def buat_zanite(config, root):
         return jadi(None)
     penyedia = {}
     try:
-        from dotenv import load_dotenv
-        load_dotenv(Path(root) / ".env")
-        kunci = {nama: os.environ.pop(env, "").strip() for nama, env in PENYEDIA_KUNCI.items()}   # SEMUA dicabut
+        env = baca_env()
+        kunci = {nama: env.pop(var, "").strip() for nama, var in PENYEDIA_KUNCI.items()}   # SEMUA dicabut
     except Exception as e:
         catat(f"nonaktif (gagal membaca kunci: {type(e).__name__}).")
         return jadi(None)
