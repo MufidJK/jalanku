@@ -305,6 +305,145 @@ for (const t of ["", "   ", "Zanite", "janet", "jani", "Danis", "eh zanite", "za
   sama("gema pesan lalu pengguna memanggil", "maaf tidak terdengar panggil zanite lagi Zanite", "Zanite", [P], []);
   sama("selama pesan masih berbunyi: 'zanite' sendirian = gema", "zanite", "", [J], [J]);
 
+  // app melafalkan "Zanit" (suara.js), bahan gema tetap "Zanite"
+  sama("lafal 'Zanit': 'panggil zanit lagi' saat pesan berbunyi = gema", "panggil zanit lagi", "", [P], [P]);
+  sama("lafal 'Zanit': 'zanit' sendirian saat pesan berbunyi = gema", "zanit", "", [P], [P]);
+  sama("sesudah pesan selesai: 'zanit' dari pengguna diteruskan", "zanit", "zanit", [P], []);
+  cek("'zanit' yang diteruskan itu kata bangun", kl("zanit") && kl("zanit").tipe === "sendiri", kl("zanit"));
+
+  // kalimat app yang memuat "Zanite" masih berbunyi (termasuk ekor): SEMUA bentuk kata bangun = gema
+  const BERZANITE = [P, J, "Izin mikrofon ditolak, Zanite mati.",                       // zanite.js
+    "Zanite belum aktif di server.", "Tunggu sebentar, Zanite baru saja menjawab.",    // zanite.py
+    "Batas Zanite hari ini sudah habis.", "Permintaan ini tidak diterima oleh Zanite.",
+    "Gambar terlalu besar untuk dikirim ke Zanite.", "Maaf, Zanite tidak bisa membaca permintaan tadi. Coba ucapkan sekali lagi."];
+  const EJAAN_BANGUN = D.concat(SS);
+  const menyala = (h) => { const k = h && kl(h); return !!k && k.tipe !== "ditolak"; };
+  cek("daftar ejaan kata bangun terbaca", EJAAN_BANGUN.length === 22 && EJAAN_BANGUN.every(menyala), EJAAN_BANGUN);
+  for (const kalimat of BERZANITE) {
+    const kata = ZC.norm(kalimat).split(" "), z = kata.indexOf("zanite"), bocor = [];
+    for (const v of EJAAN_BANGUN) {
+      // kata bangun sendirian, kalimat yang tumbuh sampai di situ, dan kalimat utuh
+      for (const h of [v, kata.slice(0, z).concat(v).join(" "), kata.slice(0, z).concat(v, kata.slice(z + 1)).join(" ")]) {
+        const sisaH = ZA.sisaSetelahGema(h, [kalimat], [kalimat]);
+        if (z < 0 || menyala(sisaH)) bocor.push(h + " -> " + sisaH);
+      }
+    }
+    cek("tidak ada ejaan yang menyala saat berbunyi: " + kalimat, bocor.length === 0, [bocor.length, bocor.slice(0, 3)]);
+  }
+  sama("'panggil janet lagi' saat pesan berbunyi = gema", "panggil janet lagi", "", [P], [P]);
+  for (const h of ["janet janet", "hai janet", "oke zanet", "za net", "za nit", "zanid", "pak janet lagi", "janet sekitar"]) {
+    const sisaH = ZA.sisaSetelahGema(h, [P], [P]);
+    cek("bentuk lain saat berbunyi tidak menyala: " + h, !menyala(sisaH), sisaH);
+  }
+  sama("kata lain pengguna saat pesan berbunyi tetap diteruskan", "di depan ada apa", "di depan ada apa", [P], [P]);
+  sama("hanya kata bangunnya yang dibuang", "janet di depan ada apa", "di depan ada apa", [P], [P]);
+  for (const h of ["janet", "zanit"]) {
+    sama("sesudah pesan dan ekornya: '" + h + "' dari pengguna diteruskan", h, h, [P], []);
+    cek("... dan itu kata bangun: " + h, menyala(ZA.sisaSetelahGema(h, [P], [])));
+  }
+  // kalimat app TANPA "Zanite" berbunyi: seperti sebelumnya, walau pesan ber-"Zanite" yang sudah selesai masih diingat
+  const HH = "Hati-hati, jalur tidak terlihat";
+  const berubah = EJAAN_BANGUN.concat("za net", "hai janet").filter((v) => ZA.sisaSetelahGema(v, [HH, P], [HH]) !== v);
+  cek("saat peringatan tanpa 'Zanite' berbunyi: semua ejaan diteruskan apa adanya", berubah.length === 0, berubah);
+
+  // hasil yang datang SESUDAH ekor: kata di posisi "Zanite" dalam rentetan kata app = gema (aturan posisi)
+  sama("sesudah ekor: 'maaf tidak terdengar panggil janet lagi' = gema", "maaf tidak terdengar panggil janet lagi", "", [P], []);
+  for (const kalimat of BERZANITE) {
+    const kata = ZC.norm(kalimat).split(" "), z = kata.indexOf("zanite"), bocor = [];
+    for (const v of EJAAN_BANGUN.concat("za net")) {
+      const bentukH = [kata.slice(0, z).concat(v, kata.slice(z + 1)).join(" ")];   // kalimat utuh
+      if (z > 0) bentukH.push(kata.slice(0, z).concat(v).join(" "));               // berakhir di celah (satu sisi)
+      if (z < kata.length - 1) bentukH.push([v].concat(kata.slice(z + 1)).join(" "));   // mulai di celah (satu sisi)
+      for (const h of bentukH) {
+        const sisaH = ZA.sisaSetelahGema(h, [kalimat], []);
+        if (sisaH !== "") bocor.push(h + " -> " + sisaH);
+      }
+    }
+    cek("sesudah ekor, semua ejaan di celah = gema: " + kalimat, bocor.length === 0, [bocor.length, bocor.slice(0, 3)]);
+  }
+  sama("panggilan di ujung hasil yang sama tetap lolos", "maaf tidak terdengar panggil janet lagi zanit", "zanit", [P], []);
+  cek("... dan menyala", menyala(ZA.sisaSetelahGema("maaf tidak terdengar panggil janet lagi zanit", [P], [])));
+  {
+    const hilang = EJAAN_BANGUN.filter((v) => ZA.sisaSetelahGema("maaf tidak terdengar panggil zanit lagi " + v, [P], []) !== v);
+    cek("panggilan di ujung: semua ejaan lolos", hilang.length === 0, hilang);
+    const sendiriH = EJAAN_BANGUN.concat("za net").filter((v) => ZA.sisaSetelahGema(v, BERZANITE, []) !== v);
+    cek("sesudah ekor, kata bangun sendirian: semua ejaan lolos", sendiriH.length === 0, sendiriH);
+  }
+  sama("diapit satu sisi saja di TENGAH hasil: bukan celah", "panggil janet sekarang", "janet sekarang", [P], []);
+  sama("di luar celah: seperti sebelumnya", "teman saya janet di sini", "teman saya janet di sini", [P], []);
+  sama("peringatan tanpa 'Zanite': ejaan di tengah kalimatnya seperti sebelumnya", "hati hati jalur janet terlihat", "janet", [HH, P], []);
+  {
+    const berubahH = EJAAN_BANGUN.filter((v) => ZA.sisaSetelahGema("hati hati " + v, [HH, P], []) !== v);
+    cek("peringatan tanpa 'Zanite' lalu kata bangun: semua ejaan lolos", berubahH.length === 0, berubahH);
+  }
+
+  // pengecualian: kata bangun yang LANGSUNG diikuti jelaskan/jelasin (kata sopan di antaranya boleh) bukan gema
+  const perintah = (h) => { const k = h && kl(h); return k && k.tipe === "perintah" ? k.cmd : null; };
+  for (const [h, cmd] of [["janet jelaskan sekitar", "jelaskan sekitar"], ["zanit jelasin sekitar", "jelasin sekitar"]]) {
+    sama("saat pesan berbunyi: '" + h + "' utuh", h, h, [P], [P]);
+    cek("... wake dengan perintah: " + h, perintah(ZA.sisaSetelahGema(h, [P], [P])) === cmd, ZA.sisaSetelahGema(h, [P], [P]));
+  }
+  sama("hasil telat: 'janet lagi jelaskan sekitar' utuh", "janet lagi jelaskan sekitar", "janet lagi jelaskan sekitar", [P], []);
+  cek("... perintahnya tidak hilang", perintah(ZA.sisaSetelahGema("janet lagi jelaskan sekitar", [P], [])) === "jelaskan sekitar");
+  sama("gema pesan lalu panggilan + perintah saat berbunyi", "maaf tidak terdengar panggil janet lagi janet jelaskan sekitar", "janet jelaskan sekitar", [P], [P]);
+  sama("gema pesan lalu panggilan + perintah sesudah ekor", "maaf tidak terdengar panggil janet lagi zanit jelasin sekitar", "zanit jelasin sekitar", [P], []);
+  for (const kalimat of BERZANITE) {
+    const hilang = [];
+    for (const v of EJAAN_BANGUN.concat("za net")) {
+      for (const h of [v + " jelaskan sekitar", v + " jelasin sekitar", v + " lagi jelaskan sekitar", v + " dong jelasin"]) {
+        for (const sedang of [[kalimat], []]) {
+          const sisaH = ZA.sisaSetelahGema(h, [kalimat], sedang);
+          if (!perintah(sisaH)) hilang.push((sedang.length ? "berbunyi " : "sesudah ") + h + " -> " + sisaH);
+        }
+      }
+    }
+    cek("semua ejaan + perintah tetap wake: " + kalimat, hilang.length === 0, [hilang.length, hilang.slice(0, 3)]);
+  }
+  sama("peringatan tanpa 'Zanite' berbunyi: perintah seperti sebelumnya", "hati hati janet jelaskan sekitar", "janet jelaskan sekitar", [HH, P], [HH]);
+  // kalimat app yang SENDIRI memuat pasangan itu di posisi tersebut: tetap gema
+  const T = "Katakan Zanite jelaskan sekitar untuk mulai.";
+  sama("kalimat app memuat pasangannya, saat berbunyi: gema", "katakan janet jelaskan sekitar", "", [T], [T]);
+  sama("... sesudah ekor, ejaan perintah lain: gema", "katakan zanet jelasin sekitar", "", [T], []);
+  sama("... mulai dari kata bangunnya: gema", "janet jelaskan sekitar untuk mulai", "", [T], [T]);
+  // "sekitar" sesudahnya juga kata kalimat app itu, jadi tetap dibuang aturan ekor; perintahnya tetap "jelaskan"
+  sama("... panggilan pengguna di posisi lain tetap wake", "katakan janet jelaskan sekitar untuk mulai janet jelaskan sekitar", "janet jelaskan", [T], []);
+
+  // hasil FINAL: "kata bangun + jelaskan" sesudah sisa gema yang salah dengar tetap perintah satu napas
+  {
+    const KIRI = "Kendaraan di kiri, dekat";
+    const LOG = "tidak terdengar panggil zanis lagi kendaraan dikirim dekat hati-hati jalur tidak terlihat janit jelasin sekitar";
+    const dari = (t, a) => ZA.dariPanggilan(t, a);
+    for (const sedang of [[HH], [KIRI, HH], []]) {
+      const s = ZA.sisaSetelahGema(LOG, [P, KIRI, HH], sedang);
+      cek("log HP: sisa sesudah gema (berbunyi " + sedang.length + ")", s === "dikirim dekat janit jelasin sekitar", s);
+      cek("log HP: wake + perintah 'jelasin sekitar' (berbunyi " + sedang.length + ")",
+        perintah(dari(s, [P, KIRI, HH])) === "jelasin sekitar", dari(s, [P, KIRI, HH]));
+    }
+    cek("sisa gema saja: tidak berubah, tidak menyala", dari("dikirim dekat", [KIRI]) === "dikirim dekat" && !menyala("dikirim dekat"));
+    for (const h of ["janit di depan ada apa", "dikirim dekat janit di depan ada apa", "dikirim dekat janit sekitar", "dikirim dekat jadi jelasin sekitar"]) {
+      cek("tanpa pasangan kata bangun + jelaskan: seperti sebelumnya: " + h, dari(h, [KIRI]) === h && !menyala(dari(h, [KIRI])), dari(h, [KIRI]));
+    }
+    cek("kata sopan di antaranya boleh; huruf asli dipertahankan",
+      dari("dikirim dekat, Janit tolong jelaskan sekitar", [KIRI]) === "Janit tolong jelaskan sekitar", dari("dikirim dekat, Janit tolong jelaskan sekitar", [KIRI]));
+    cek("pasangan di awal: tidak berubah", dari("Janit jelasin sekitar.", [KIRI]) === "Janit jelasin sekitar.");
+    const T2 = "Katakan Zanite jelaskan sekitar untuk mulai.";
+    cek("pasangan milik kalimat app di posisi itu: tidak dipakai", dari("katakan janet jelaskan sekitar", [T2]) === "katakan janet jelaskan sekitar");
+    cek("pasangan yang sama sesudah kata lain: panggilan pengguna", dari("dekat janet jelaskan sekitar", [T2]) === "janet jelaskan sekitar", dari("dekat janet jelaskan sekitar", [T2]));
+    for (const kalimat of BERZANITE) {
+      const kata = ZC.norm(kalimat).split(" "), z = kata.indexOf("zanite"), bocor = [];
+      for (const v of EJAAN_BANGUN.concat("za net")) {
+        const utuh = kata.slice(0, z).concat(v, kata.slice(z + 1)).join(" ");
+        for (const h of [utuh, "dikirim dekat " + utuh]) {
+          for (const sedang of [[kalimat], []]) {
+            const hasil = dari(ZA.sisaSetelahGema(h, [kalimat], sedang), [kalimat]);
+            if (menyala(hasil)) bocor.push(h + " -> " + hasil);
+          }
+        }
+      }
+      cek("hasil final kalimat ber-Zanite tidak membangunkan: " + kalimat, bocor.length === 0, [bocor.length, bocor.slice(0, 3)]);
+    }
+  }
+
   cek("potonganDari: gema balasan", ZA.potonganDari("iya ada yang bisa saya bantu", BALAS, 3) && ZA.potonganDari("yang bisa saya", BALAS, 3));
   cek("potonganDari: pertanyaan pengguna bukan gema", !ZA.potonganDari("ada tangga di depan", BALAS, 3) && !ZA.potonganDari("iya ada", BALAS, 3));
 }
@@ -394,7 +533,7 @@ for (const t of ["", "   ", "Zanite", "janet", "jani", "Danis", "eh zanite", "za
   sama("kata bangun di tengah potongan gema tetap", "jalur tidak Janet terlihat", "Janet", [HH]);
   sama("kata bangun kedua dari pengguna tetap (pesan sudah selesai)", "Zanite Zanite", "Zanite Zanite", [TAK_DENGAR]);
   sama("app memuat kata bangunnya: potongan >= 3 kata dibuang", "eh coba panggil zanite lagi", "eh coba", [TAK_DENGAR]);
-  sama("app tidak memuatnya: 'Janet' tidak ikut potongan", "oke panggil Janet lagi dong", "oke panggil Janet lagi dong", [TAK_DENGAR]);
+  sama("'Janet' di posisi \"Zanite\" (aturan posisi): ikut potongan gema", "oke panggil Janet lagi dong", "oke dong", [TAK_DENGAR]);
 }
 
 // ---- varian diulang = satu panggilan

@@ -1,0 +1,437 @@
+// Uji pemilih otak (src/web/otak-config.js).
+//   node --test tests/otak_hp/app_otak.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import vm from "node:vm";
+
+const require = createRequire(import.meta.url);
+const bacaWeb = (nama) => readFileSync(new URL("../../src/web/" + nama, import.meta.url), "utf8");
+
+test("pilihOtak: hanya 'hp' yang memilih otak HP", () => {
+  const { pilihOtak } = require("../../src/web/otak-config.js");
+  assert.equal(pilihOtak(undefined), "laptop");
+  assert.equal(pilihOtak("laptop"), "laptop");
+  assert.equal(pilihOtak("hp"), "hp");
+  assert.equal(pilihOtak("HP"), "laptop");
+  assert.equal(pilihOtak("lain"), "laptop");
+});
+
+test("awalanInfo: penanda hanya untuk otak HP dengan debug", () => {
+  const { awalanInfo } = require("../../src/web/otak-config.js");
+  assert.equal(awalanInfo("hp", false), "");
+  assert.equal(awalanInfo("hp", true), "HP | ");
+  assert.equal(awalanInfo("laptop", true), "");
+});
+
+test("JALANKU_OTAK: bawaan laptop, ?otak=hp memaksa hp", () => {
+  const muat = (search) => {
+    const konteks = vm.createContext({ location: { search }, URLSearchParams });
+    vm.runInContext(bacaWeb("otak-config.js"), konteks);
+    return konteks.JALANKU_OTAK;
+  };
+  assert.equal(muat(""), "laptop");
+  assert.equal(muat("?mock=1"), "laptop");
+  assert.equal(muat("?otak=laptop"), "laptop");
+  assert.equal(muat("?otak=hp"), "hp");
+  assert.equal(muat("?otak=hp&backend=wasm"), "hp");
+});
+
+// --- Sambungan di app.js: app.js ASLI dijalankan dengan DOM, kamera, suara, server, dan otak tiruan ---
+
+const tunggu = () => new Promise((r) => setImmediate(r));
+
+function janji() {
+  let selesai, gagal;
+  const p = new Promise((s, g) => ((selesai = s), (gagal = g)));
+  return { p, selesai, gagal };
+}
+
+function elemen(catatan) {
+  return {
+    hidden: false,
+    textContent: "",
+    innerHTML: "",
+    className: "",
+    style: {},
+    children: [],
+    videoWidth: 0,
+    videoHeight: 0,
+    scrollWidth: 0,
+    clientWidth: 0,
+    isi: [],
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    addEventListener() {},
+    setAttribute() {},
+    focus() {},
+    append(...bagian) {
+      this.isi = bagian;
+    },
+    getBoundingClientRect: () => ({ top: 0, bottom: 0, width: 0 }),
+    getContext: () => ({ drawImage: () => catatan.push("drawImage"), clearRect() {} }),
+    toBlob(f) {
+      catatan.push("toBlob");
+      f({ jpeg: true });
+    },
+    play: async () => {},
+  };
+}
+
+const BALASAN = {
+  versi_kontrak: 1,
+  waktu_ms: 1,
+  peringatan: null,
+  objek: [],
+  jalur: { status: "terbuka", persen_jalan: 0.5 },
+};
+
+// speechSynthesis tiruan: satu ucapan berbunyi sampai selesai() atau cancel()
+function sintesisTiruan() {
+  return {
+    diucap: [],
+    dipotong: [],
+    sedang: null,
+    get speaking() {
+      return !!this.sedang;
+    },
+    getVoices: () => [],
+    speak(u) {
+      this.diucap.push(u.text);
+      if (!this.sedang) this.sedang = u;
+    },
+    cancel() {
+      if (this.sedang) this.dipotong.push(this.sedang.text);
+      this.sedang = null;
+    },
+    selesai() {
+      this.sedang = null;
+    },
+  };
+}
+
+// suaraAsli: suara.js ASLI dengan speechSynthesis tiruan, bukan fungsi suara tiruan
+function pasangApp({ search = "", siapkan, proses, suaraAsli = false } = {}) {
+  const catatan = []; // urutan semua panggilan penting
+  const el = new Map();
+  const ambil = (id) => {
+    if (!el.has(id)) el.set(id, elemen(catatan));
+    return el.get(id);
+  };
+  // textContent = "" menghapus anak yang ditambahkan append (seperti DOM asli)
+  Object.defineProperty(ambil("info"), "textContent", {
+    get() {
+      return this.isi.map((b) => (typeof b === "string" ? b : b.textContent)).join("");
+    },
+    set() {
+      this.isi = [];
+    },
+  });
+  const pendengarDok = {};
+  const jadwal = [];
+  const konteks = vm.createContext({
+    URLSearchParams,
+    performance,
+    location: { search },
+    document: {
+      getElementById: ambil,
+      querySelector: ambil,
+      createElement: () => elemen(catatan),
+      createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ width: 0 }) }),
+      addEventListener: (jenis, f) => (pendengarDok[jenis] = f),
+      visibilityState: "visible",
+    },
+    window: { innerWidth: 400, innerHeight: 800, addEventListener() {} },
+    navigator: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          catatan.push("getUserMedia");
+          Object.assign(ambil("kamera"), { videoWidth: 480, videoHeight: 640 });
+          return { getTracks: () => [{ stop() {} }] };
+        },
+      },
+    },
+    ResizeObserver: class {
+      observe() {}
+    },
+    requestAnimationFrame() {},
+    setTimeout: (f) => jadwal.push(f),
+    clearTimeout() {},
+
+    // tiruan suara.js, server.js, mock.js
+    bisu: false,
+    namaSuara: "tes",
+    pengaturanSuara: {},
+    SESI: "sesi-tes",
+    sesiBaru() {},
+    bukaSuara: () => catatan.push("bukaSuara"),
+    setBisu() {},
+    ucapkan: (p) => p && catatan.push("ucapkan:" + p.pesan),
+    ucapkanSistem: (teks) => catatan.push("ucapkanSistem:" + teks),
+    tandaiServerBermasalah() {},
+    kirimKeServer: async () => {
+      catatan.push("kirimKeServer");
+      return BALASAN;
+    },
+    ambilMock: async () => {
+      catatan.push("ambilMock");
+      return BALASAN;
+    },
+    // tiruan otak-hp.js
+    siapkanOtakHp: () => {
+      catatan.push("siapkanOtakHp");
+      return siapkan ? siapkan() : Promise.resolve({ backend: "wasm", muatMs: 1 });
+    },
+    prosesFrameHp: (kanvas, sesi) => {
+      catatan.push(`prosesFrameHp:${kanvas.width}x${kanvas.height}:${sesi}`);
+      return proses ? proses() : Promise.resolve(BALASAN);
+    },
+  });
+  vm.runInContext(bacaWeb("otak-config.js"), konteks);
+  const synth = sintesisTiruan();
+  if (suaraAsli) {
+    konteks.window.speechSynthesis = synth;
+    konteks.SpeechSynthesisUtterance = class {
+      constructor(text) {
+        this.text = text;
+      }
+    };
+    vm.runInContext(bacaWeb("suara.js"), konteks);
+  }
+  vm.runInContext(bacaWeb("app.js"), konteks);
+  return {
+    konteks,
+    catatan,
+    jadwal,
+    synth,
+    elemenId: ambil,
+    jalankanJadwal: async () => {
+      for (const f of jadwal.splice(0)) await f();
+    },
+    status: () => [ambil("status-teks").textContent, ambil("status-detail").textContent],
+    info: () => ambil("info").textContent,
+    tombol: () => ambil("tombol-mulai").textContent,
+    sembunyikan: () => {
+      konteks.document.visibilityState = "hidden";
+      pendengarDok.visibilitychange();
+    },
+    hitung: (awalan) => catatan.filter((c) => c.startsWith(awalan)).length,
+  };
+}
+
+test("app laptop: JPEG ke server seperti sebelumnya, otak HP tidak disentuh, tanpa penanda", async () => {
+  const app = pasangApp();
+  assert.equal(await app.konteks.mulaiKamera(), "jalan");
+  assert.equal(app.jadwal.length, 1);
+  await app.konteks.siklus();
+  assert.equal(app.hitung("toBlob"), 1);
+  assert.equal(app.hitung("kirimKeServer"), 1);
+  assert.equal(app.hitung("siapkanOtakHp"), 0);
+  assert.equal(app.hitung("prosesFrameHp"), 0);
+  assert.ok(app.info().startsWith("Frame 1 | "), app.info());
+});
+
+test("app hp: Memuat model… dulu, lalu kanvas 640 ke prosesFrameHp tanpa JPEG, ?debug=1 menandai HP |", async () => {
+  const muat = janji();
+  const app = pasangApp({ search: "?otak=hp&debug=1", siapkan: () => muat.p });
+  const hasil = app.konteks.mulaiKamera();
+  await tunggu();
+  assert.equal(app.status()[0], "Memuat model…");
+  assert.equal(app.hitung("bukaSuara"), 1, "suara dibuka selagi masih dalam ketukan");
+  assert.equal(app.hitung("getUserMedia"), 0);
+  assert.equal(app.jadwal.length, 0);
+
+  muat.selesai({ backend: "wasm", muatMs: 1 });
+  assert.equal(await hasil, "jalan");
+  assert.equal(app.status()[0], "Kamera aktif.");
+  await app.konteks.siklus();
+  assert.equal(app.hitung("prosesFrameHp:640x853:sesi-tes"), 1);
+  assert.equal(app.hitung("drawImage"), 1);
+  assert.equal(app.hitung("toBlob"), 0);
+  assert.equal(app.hitung("kirimKeServer"), 0);
+  assert.ok(app.info().startsWith("HP | Frame 1 | "), app.info());
+});
+
+test("app hp: gagal memuat -> Model bermasalah, diucapkan sekali, Mulai bisa ditekan lagi", async () => {
+  let gagal = true;
+  const app = pasangApp({
+    search: "?otak=hp",
+    siapkan: () => (gagal ? Promise.reject(new Error("Gagal memuat model")) : Promise.resolve({})),
+  });
+  assert.equal(await app.konteks.mulaiKamera(), "gagal-model");
+  assert.deepEqual(app.status(), ["Model bermasalah", "Gagal memuat model"]);
+  assert.equal(app.hitung("ucapkan:Model bermasalah"), 1);
+  assert.equal(await app.konteks.mulaiKamera(), "gagal-model");
+  assert.equal(app.hitung("siapkanOtakHp"), 2);
+  assert.equal(app.hitung("ucapkan:Model bermasalah"), 2, "tiap pemuatan baru diucapkan lagi");
+  assert.equal(app.hitung("ucapkanSistem"), 0);
+  assert.equal(app.hitung("getUserMedia"), 0);
+  assert.equal(app.jadwal.length, 0);
+  assert.notEqual(app.tombol(), "Berhenti");
+
+  gagal = false;
+  assert.equal(await app.konteks.mulaiKamera(), "jalan");
+  assert.equal(app.tombol(), "Berhenti");
+});
+
+test("app hp: halaman disembunyikan selagi memuat -> kamera tidak dibuka, kembali ke Tekan Mulai.", async () => {
+  const muat = janji();
+  const app = pasangApp({ search: "?otak=hp", siapkan: () => muat.p });
+  const hasil = app.konteks.mulaiKamera();
+  await tunggu();
+  app.sembunyikan();
+  muat.selesai({});
+  assert.equal(await hasil, "usang");
+  assert.equal(app.hitung("getUserMedia"), 0);
+  assert.equal(app.status()[0], "Tekan Mulai.");
+});
+
+test("app hp: gagal memproses -> diucapkan sekali, loop jalan terus, diucapkan lagi sesudah pulih", async () => {
+  let gagal = true;
+  const app = pasangApp({
+    search: "?otak=hp",
+    proses: () => (gagal ? Promise.reject(new Error("Gagal memproses gambar")) : Promise.resolve(BALASAN)),
+  });
+  await app.konteks.mulaiKamera();
+  await app.konteks.siklus();
+  assert.deepEqual(app.status(), ["Model bermasalah", "Gagal memproses gambar"]);
+  assert.equal(app.jadwal.length, 2, "frame berikutnya tetap dijadwalkan");
+  await app.konteks.siklus();
+  assert.equal(app.hitung("ucapkan:Model bermasalah"), 1);
+
+  gagal = false;
+  await app.konteks.siklus();
+  assert.equal(app.status()[0], "Aman.", "banner pulih pada balasan pertama");
+  gagal = true;
+  await app.konteks.siklus();
+  assert.equal(app.hitung("ucapkan:Model bermasalah"), 2);
+});
+
+test("app hp: Berhenti selagi inferensi -> hasil atau galat usang dibuang", async () => {
+  for (const akhiri of [(j) => j.selesai(BALASAN), (j) => j.gagal(new Error("Gagal memproses gambar"))]) {
+    const lambat = janji();
+    const app = pasangApp({ search: "?otak=hp", proses: () => lambat.p });
+    await app.konteks.mulaiKamera();
+    const siklus = app.konteks.siklus();
+    await tunggu();
+    app.konteks.berhentiKamera();
+    akhiri(lambat);
+    await siklus;
+    assert.equal(app.hitung("prosesFrameHp"), 1);
+    assert.deepEqual(app.status(), ["Tekan Mulai.", ""]);
+    assert.equal(app.info(), "");
+    assert.equal(app.hitung("ucapkanSistem"), 0);
+    assert.equal(app.hitung("ucapkan:"), 0);
+  }
+});
+
+const diucapModel = (app) => app.synth.diucap.filter((t) => t === "Model bermasalah").length;
+const T3 = { pesan: "Berhenti, tangga di depan", tingkat: 3, kelas: "tangga" };
+
+test("'Model bermasalah' tidak memotong peringatan tingkat 3; diucapkan sekali sesudahnya", async () => {
+  const app = pasangApp({
+    search: "?otak=hp",
+    suaraAsli: true,
+    proses: () => Promise.reject(new Error("Gagal memproses gambar")),
+  });
+  await app.konteks.mulaiKamera();
+  app.synth.selesai(); // ucapan pembuka suara
+  app.konteks.ucapkan(T3);
+  await app.konteks.siklus();
+  await app.jalankanJadwal();
+  assert.deepEqual(app.synth.dipotong, []);
+  assert.equal(app.synth.sedang.text, T3.pesan);
+  assert.equal(diucapModel(app), 0, "belum diucapkan selagi tingkat 3 berbunyi");
+
+  app.synth.selesai();
+  await app.jalankanJadwal();
+  assert.equal(diucapModel(app), 1);
+  app.synth.selesai();
+  await app.jalankanJadwal();
+  await app.jalankanJadwal();
+  assert.equal(diucapModel(app), 1);
+  assert.deepEqual(app.synth.dipotong, []);
+});
+
+test("gagal memuat selagi suara lain berbunyi: tetap terdengar sekali; gagal kedua terdengar lagi", async () => {
+  const app = pasangApp({
+    search: "?otak=hp",
+    suaraAsli: true,
+    siapkan: () => Promise.reject(new Error("Gagal memuat model")),
+  });
+  for (const ke of [1, 2]) {
+    assert.equal(await app.konteks.mulaiKamera(), "gagal-model");
+    assert.ok(app.synth.speaking, "ucapan pembuka suara masih berbunyi");
+    app.synth.selesai();
+    await app.jalankanJadwal();
+    assert.equal(diucapModel(app), ke, "pemuatan ke-" + ke);
+    app.synth.selesai();
+    await app.jalankanJadwal();
+    assert.equal(diucapModel(app), ke);
+  }
+  assert.deepEqual(app.synth.dipotong, []);
+});
+
+test("'Model bermasalah' yang masih menunggu dibatalkan oleh Berhenti", async () => {
+  const app = pasangApp({
+    search: "?otak=hp",
+    suaraAsli: true,
+    proses: () => Promise.reject(new Error("Gagal memproses gambar")),
+  });
+  await app.konteks.mulaiKamera();
+  app.synth.selesai();
+  app.konteks.ucapkan(T3);
+  await app.konteks.siklus();
+  app.konteks.berhentiKamera();
+  app.synth.selesai();
+  await app.jalankanJadwal();
+  await app.jalankanJadwal();
+  assert.equal(diucapModel(app), 0);
+});
+
+test("kanvas: willReadFrequently hanya untuk otak HP; laptop dan mock persis seperti sebelumnya", async () => {
+  const kasus = [
+    ["", ["2d"]],
+    ["?mock=1&otak=hp", ["2d"]],
+    ["?otak=hp", ["2d", { willReadFrequently: true }]],
+  ];
+  for (const [search, harap] of kasus) {
+    const app = pasangApp({ search });
+    const panggilan = [];
+    app.elemenId("kanvas").getContext = (...argumen) => {
+      panggilan.push(argumen);
+      return { drawImage() {} };
+    };
+    await app.konteks.mulaiKamera();
+    await app.konteks.siklus();
+    assert.equal(JSON.stringify(panggilan), JSON.stringify([harap]), search);
+  }
+});
+
+test("app hp tanpa ?debug=1: pil info tanpa penanda", async () => {
+  for (const search of ["?otak=hp", "?otak=hp&debug=0"]) {
+    const app = pasangApp({ search });
+    await app.konteks.mulaiKamera();
+    await app.konteks.siklus();
+    assert.equal(app.hitung("prosesFrameHp"), 1);
+    assert.ok(app.info().startsWith("Frame 1 | "), app.info());
+  }
+});
+
+test("app ?mock=1&otak=hp: tetap mock, model tidak dimuat", async () => {
+  const app = pasangApp({ search: "?mock=1&otak=hp&debug=1" });
+  assert.equal(await app.konteks.mulaiKamera(), "jalan");
+  await app.konteks.siklus();
+  assert.equal(app.hitung("siapkanOtakHp"), 0);
+  assert.equal(app.hitung("prosesFrameHp"), 0);
+  assert.equal(app.hitung("ambilMock"), 1);
+  assert.ok(app.info().startsWith("MOCK | HP | Frame 1 | "), app.info());
+});
+
+test("index.html: otak-config.js paling awal; logika dan otak HP sebelum app.js", () => {
+  const urutan = [...bacaWeb("index.html").matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(urutan[0], "otak-config.js");
+  const posisi = ["logika.js", "otak-hp-inti.js", "otak-hp.js", "app.js"].map((n) => urutan.indexOf(n));
+  assert.ok(!posisi.includes(-1), "semua skrip dimuat: " + posisi);
+  assert.deepEqual(posisi, [...posisi].sort((a, b) => a - b));
+});

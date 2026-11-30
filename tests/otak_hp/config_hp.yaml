@@ -1,0 +1,68 @@
+# Config MesinDeteksi untuk ACUAN paritas otak HP: model HP (ONNX fp16 416), bukan ensemble laptop.
+# Nilai di sini SALINAN dari src/server/config.yaml (kunci logika) dan ambang model HP.
+# Kalau config.yaml berubah, salin lagi di sini dan ekspor ulang src/web/logika-config.json.
+nama_model: hp-416-fp16
+
+model_kotak: models/onnx/hp_box_416_fp16.onnx   # hp-kotak-v3-416
+imgsz: 416
+model_seg: models/onnx/hp_seg_416_fp16.onnx     # hp-seg-v3-416
+imgsz_seg: 416
+conf_seg: 0.25
+conf_prediksi_kotak: 0.05
+half: false
+
+conf_kelas:
+  pilar: 0.25
+  pohon: 0.25
+  tepian: 0.2
+  orang: 0.6
+  tanaman_pot: 0.25
+  kursi: 0.25
+  kendaraan: 0.25
+  tangga: 0.25
+
+# ---------- kunci MesinLogika (salinan src/server/config.yaml) ----------
+zona_tengah: 0.40
+
+jarak_y2:
+  dekat: 0.85
+  sedang: 0.65
+
+bobot_kelas:
+  tangga: 3
+  tepian: 3
+  kendaraan: 3
+  pilar: 2
+  pohon: 2
+  orang: 2
+  tanaman_pot: 1
+  kursi: 1
+
+faktor_posisi:
+  kiri: 0.7
+  tengah: 1.0
+  kanan: 0.7
+
+faktor_jarak:
+  dekat: 1.0
+  sedang: 0.7
+  jauh: 0.4
+
+ambang_tingkat:
+  3: 2.0
+  2: 1.2
+
+stabil:
+  jendela: 3
+  minimal: 2
+
+jalur_ambang_terhalang: 0.20
+seg_tangga_min: 0.05
+seg_kendaraan_min: 0.50
+seg_kosong_minimal: 3
+seg_tangga_stabil_minimal: 3
+jauh_butuh_seg: true
+
+tahan_dekat_ms: 1500
+samping_maks_tingkat: 2
+samping_masuk_tengah_min: 0.15
