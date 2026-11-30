@@ -43,8 +43,9 @@ Tahap sekarang: demo ke dosen Rabu 2 Desember, lalu laporan dan video demo. Bata
 - Mode HP online dites di HP lewat 4G tanpa laptop (30 November): jalan, sekitar 672 ms per frame
 - Tes otomatis: logika 100%, Zanite (aturan, alur, server), otak HP (node + pytest)
 
+- **Zanite online** di Vercel (fungsi Python yang memakai ulang `zanite.py`, kunci di Environment Variables Vercel) dan **PWA** dengan cache offline, live di https://jalanku-id.vercel.app sejak 1 Desember (dites: Zanite menjawab 2,5-4,3 detik lewat 4G, halaman jalan offline). Rencana: `docs/superpowers/plans/2026-11-30-zanite-online-pwa.md`
+
 ## Sedang jalan
-- Zanite online di Vercel (fungsi Python yang memakai ulang `zanite.py`) dan PWA dengan cache offline, branch `mufid/zanite-online`, rencana `docs/superpowers/plans/2026-11-30-zanite-online-pwa.md`
 - Persiapan demo Rabu 2 Desember dari `main` (merge `mufid/otak-hp` lebih dulu)
 
 ## Belum
