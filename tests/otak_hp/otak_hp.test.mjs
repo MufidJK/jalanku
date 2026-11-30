@@ -22,7 +22,8 @@ const INFO = {
   conf_seg: 0.25,
 };
 
-const tunda = (ms) => new Promise((r) => setTimeout(r, ms));
+const setTimeoutAsli = setTimeout; // tetap asli walau sebuah tes memalsukan setTimeout
+const tunda = (ms) => new Promise((r) => setTimeoutAsli(r, ms));
 
 // kunci yang ada di `hilang` -> 404
 function fetchTiruan({ hilang = [] } = {}) {
@@ -183,6 +184,66 @@ test("siapkanOtakHp: skrip ORT gagal dimuat -> Gagal memuat model, tag dibuang",
   const o = otak({ ort: null, dokumen, global: {} });
   await assert.rejects(o.siapkanOtakHp(), { message: "Gagal memuat model" });
   assert.equal(dokumen.skrip[0].dibuang, true);
+});
+
+const kosongkan = async () => { for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r)); };
+const macet = () => new Promise(() => {});
+
+test("siapkanOtakHp: satu batas 60 dtk (skrip ORT, info.json, model); sesudahnya bisa dicoba lagi", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const mana of ["skrip", "model-hp/info.json", "model-hp/kotak.onnx", "model-hp/seg.onnx"]) {
+    const f = fetchTiruan(), r = ortTiruan(), global = {}, sinyal = [];
+    let tersendat = true;
+    const fetch = (url, opsi) => {
+      sinyal.push(opsi?.signal);
+      return tersendat && url === mana ? macet() : f.fetch(url);
+    };
+    const dokumen = dokumenTiruan((el) => {
+      if (tersendat && mana === "skrip") return; // skrip tidak pernah selesai
+      global.ort = r.ort;
+      el.onload();
+    });
+    const o = otak({ fetch, ort: null, dokumen, global });
+    let hasil = null;
+    o.siapkanOtakHp().then(() => (hasil = "siap"), (e) => (hasil = e.message));
+    await kosongkan();
+    t.mock.timers.tick(59999);
+    await kosongkan();
+    assert.equal(hasil, null, mana + ": belum 60 dtk");
+    t.mock.timers.tick(1);
+    await kosongkan();
+    assert.equal(hasil, "Gagal memuat model", mana);
+    if (mana !== "skrip") assert.ok(sinyal.every((s) => s?.aborted), mana + ": unduhan dibatalkan");
+    tersendat = false;
+    assert.equal((await o.siapkanOtakHp()).backend, "wasm", mana + ": bisa dicoba lagi");
+  }
+});
+
+test("siapkanOtakHp: muatan yang lewat batas lalu selesai belakangan dibuang, sesinya dilepas", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = ortTiruan();
+  const buat = r.ort.InferenceSession.create;
+  let tahan = true, lanjutkan;
+  r.ort.InferenceSession.create = async (...a) => {
+    if (tahan) {
+      tahan = false;
+      await new Promise((s) => (lanjutkan = s)); // seperti unduhan wasm di dalam ORT yang tersendat
+    }
+    return buat(...a);
+  };
+  const o = otak({ ort: r.ort });
+  let hasil = null;
+  o.siapkanOtakHp().then(() => (hasil = "siap"), (e) => (hasil = e.message));
+  await kosongkan();
+  t.mock.timers.tick(60000);
+  await kosongkan();
+  assert.equal(hasil, "Gagal memuat model");
+  await o.siapkanOtakHp(); // percobaan kedua berhasil
+  lanjutkan();
+  await tunda(30);
+  assert.equal(r.catat.dibuat.length, 4);
+  assert.equal(r.catat.dilepas, 2, "sesi percobaan lama dilepas");
+  await o.prosesFrameHp(kanvasTiruan(), "s"); // sesi percobaan kedua masih dipakai
 });
 
 test("prosesFrameHp: keluaran kontrak v1 dari MesinLogika", async () => {

@@ -15,6 +15,7 @@
   const SKRIP_ORT = DASAR_ORT + "ort.webgpu.min.js"; // berisi WebGPU dan wasm
   const PESAN_MUAT = "Gagal memuat model";
   const PESAN_PROSES = "Gagal memproses gambar";
+  const BATAS_MUAT_MS = 60000; // satu batas untuk seluruh pemuatan; jaringan tersendat tidak boleh menggantung
 
   const jam = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -62,9 +63,9 @@
       return ort;
     }
 
-    async function ambilBerkas(url) {
-      const fetch = dep.fetch || ((u) => global.fetch(u));
-      const balasan = await fetch(url);
+    async function ambilBerkas(url, signal) {
+      const fetch = dep.fetch || ((u, opsi) => global.fetch(u, opsi));
+      const balasan = await fetch(url, { signal });
       if (!balasan.ok) throw new Error(`${url}: HTTP ${balasan.status}`);
       return balasan;
     }
@@ -85,16 +86,18 @@
       }
     }
 
-    async function muat(dasar) {
+    // signal.aborted = batas waktu sudah lewat: hasil percobaan ini tidak boleh dipakai lagi.
+    async function muat(dasar, signal) {
       const mulai = jam();
       const navigatorLike = ambilDep("navigator", "navigator");
       const ort = await muatOrt(navigatorLike);
       const [info, config, kotak, seg] = await Promise.all([
-        ambilBerkas(dasar + "info.json").then((b) => b.json()),
-        ambilBerkas("logika-config.json").then((b) => b.json()),
-        ambilBerkas(dasar + "kotak.onnx").then((b) => b.arrayBuffer()),
-        ambilBerkas(dasar + "seg.onnx").then((b) => b.arrayBuffer()),
+        ambilBerkas(dasar + "info.json", signal).then((b) => b.json()),
+        ambilBerkas("logika-config.json", signal).then((b) => b.json()),
+        ambilBerkas(dasar + "kotak.onnx", signal).then((b) => b.arrayBuffer()),
+        ambilBerkas(dasar + "seg.onnx", signal).then((b) => b.arrayBuffer()),
       ]);
+      if (signal.aborted) return null;
       const MesinLogika = ambilDep("MesinLogika", "MesinLogika");
       const mesin = new MesinLogika(config);
 
@@ -109,14 +112,31 @@
         sesi = await buatSesi(ort, backend, info.imgsz, { kotak, seg });
       }
 
+      if (signal.aborted) {
+        for (const s of Object.values(sesi)) await s.release().catch(() => {});
+        return null;
+      }
       siap = { ort, info, mesin, sesi };
       return { backend, muatMs: Math.round(jam() - mulai) };
+    }
+
+    // muat() dengan satu batas waktu; lewat batas = unduhan dibatalkan dan janji ditolak.
+    function muatDenganBatas(dasar) {
+      const kontrol = new AbortController();
+      let batas;
+      const habis = new Promise((_, gagal) => {
+        batas = setTimeout(() => {
+          kontrol.abort();
+          gagal(new Error(`tidak selesai dalam ${BATAS_MUAT_MS / 1000} dtk`));
+        }, BATAS_MUAT_MS);
+      });
+      return Promise.race([muat(dasar, kontrol.signal), habis]).finally(() => clearTimeout(batas));
     }
 
     // Sekali berhasil, hasilnya disimpan. Gagal = boleh dicoba lagi (tombol Mulai ditekan ulang).
     function siapkanOtakHp({ dasar = "model-hp/" } = {}) {
       if (!janjiSiap) {
-        janjiSiap = muat(dasar).catch((e) => {
+        janjiSiap = muatDenganBatas(dasar).catch((e) => {
           janjiSiap = null;
           catat(PESAN_MUAT + ":", e.message);
           throw new Error(PESAN_MUAT);

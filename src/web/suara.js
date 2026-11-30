@@ -56,7 +56,7 @@ function ucapkan(peringatan) {
     samping && pengaturanSuara.jedaSampingMs > 0
       ? Math.max(pengaturanSuara.jedaUlangMs, pengaturanSuara.jedaSampingMs)
       : pengaturanSuara.jedaUlangMs;
-  if (sama && sekarang - waktuTerakhir < jedaSama) return;
+  if (sama && !peringatan.ulang && sekarang - waktuTerakhir < jedaSama) return; // ulang: gagal memuat lagi
 
   // Benda ringan (tingkat 1): kelas yang sama tidak diucapkan lagi dalam jeda ini,
   // walau teksnya berbeda (kanan/depan, dekat/sedang). Tingkat 2 dan 3 tidak terpengaruh.

@@ -82,6 +82,7 @@
   //  - KECUALI selama kalimat app yang memuat "Zanite" masih berbunyi (termasuk ekor): semua bentuk kata bangun
   //    dianggap gema, di mana pun letaknya (TTS app bisa ditulis "janet", "za net", dll);
   //  - juga sesudah ekor: bentuk kata bangun di posisi "Zanite" dalam rentetan kata app (lihat tandaiCelah());
+  //  - pengecualian atas semua di atas: kata bangun yang langsung diikuti jelaskan/jelasin (panggilanJelaskan());
   //  - potongan pertama boleh mulai di tengah kalimat (mic mulai mendengar di tengah); potongan berikutnya harus
   //    mulai di awal sebuah kalimat app, atau panjangnya >= 2 kata (satu kata yang kebetulan sama tidak ikut dimakan);
   //  - kata terpotong (>= 3 huruf, awalan kata app di posisi itu: "kendara", "terha") ikut dihitung;
@@ -259,10 +260,29 @@
     return out;
   }
 
+  // Kata bangun yang LANGSUNG diikuti jelaskan/jelasin (kata sopan di antaranya dilewati, seperti klasifikasi()) adalah
+  // panggilan pengguna: tidak pernah gema. Kecuali kalimat app sendiri memuat pasangan itu di posisi tersebut.
+  // Hasil: kata-kata yang dilindungi (kata bangun sampai jelaskan).
+  const KATA_JELASKAN = /^jelas(kan|in)$/;
+  const lewatiSopan = (w, i) => { while (i < w.length && ZC.FILLER.has(w[i])) i++; return i; };
+  function panggilanJelaskan(kata, app) {
+    const k = kata.map((x) => x.k), aman = new Set();
+    for (let i = 0; i < k.length; i++) {
+      const n = panjangBangun(kata, i);
+      if (!n) continue;
+      const j = lewatiSopan(k, i + n);
+      if (!KATA_JELASKAN.test(k[j] || "")) continue;
+      const milikApp = app.some((a) => a.w.some((w, z) => adalahVarian(w) &&
+        KATA_JELASKAN.test(a.w[lewatiSopan(a.w, z + 1)] || "") && (i === 0 || samaKata(k[i - 1], a.w[z - 1]))));
+      if (!milikApp) for (let t = i; t <= j; t++) aman.add(kata[t]);
+    }
+    return aman;
+  }
+
   // teksApp: ucapan app 60 detik terakhir. teksSedang: yang masih berbunyi (termasuk ekor). Hasil: sisa transkrip
   // ("" = seluruhnya gema; teks asli tanpa perubahan bila tidak ada yang dibuang).
   // Urutan: (0) tandai celah "Zanite", (1) gema di awal, (2) potongan panjang di mana pun, (3) ekor sesudah kata bangun, (4) semua kata bangun
-  // bila kalimat ber-"Zanite" masih berbunyi.
+  // bila kalimat ber-"Zanite" masih berbunyi, (5) kembalikan "kata bangun + jelaskan" (panggilanJelaskan()).
   function sisaSetelahGema(transkrip, teksApp, teksSedang) {
     const asli = String(transkrip || "");
     let kata = pecah(asli);
@@ -272,6 +292,8 @@
     let sisa = kata.slice(awalanGema(kata.map((x) => x.k), app).habis);
     sisa = tanpaEkorSesudahBangun(tanpaPotonganPanjang(sisa, app), app);
     if (app.some((a) => a.sedang && a.w.includes("zanite"))) sisa = tanpaKataBangun(sisa);   // (4)
+    const aman = panggilanJelaskan(kata, app), simpan = new Set(sisa);                        // (5)
+    if (aman.size) sisa = kata.filter((x) => simpan.has(x) || aman.has(x));
     if (sisa.length === kata.length) return asli;
     // rangkai lagi dari teks asli: tiap blok kata yang berurutan diambil utuh (huruf dan tanda baca dipertahankan)
     const blok = [];

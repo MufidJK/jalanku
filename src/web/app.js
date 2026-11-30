@@ -214,9 +214,11 @@ function gambarKanvas() {
   if (!w || !h) return false;
   kanvas.width = LEBAR_KIRIM;
   kanvas.height = Math.round((h * LEBAR_KIRIM) / w);
-  kanvas
-    .getContext("2d")
-    .drawImage(kamera, 0, 0, kanvas.width, kanvas.height);
+  // Otak HP membaca piksel tiap frame (getImageData). Atribut hanya berlaku saat konteks pertama dibuat.
+  const konteks = PAKAI_OTAK_HP
+    ? kanvas.getContext("2d", { willReadFrequently: true })
+    : kanvas.getContext("2d");
+  konteks.drawImage(kamera, 0, 0, kanvas.width, kanvas.height);
   return true;
 }
 
@@ -310,21 +312,45 @@ function tampilkanBalasan(balasan, latensiMs) {
 
 // --- Otak HP bermasalah (padanan tandaiServerBermasalah di server.js) ---
 let modelBermasalah = false;
+let nomorUcapModel = 0; // naik = pengucapan yang masih menunggu dibatalkan
 
-function tandaiModelBermasalah(alasan) {
+// ulang: diucapkan walau pesan yang sama baru saja diucapkan (gagal memuat lagi).
+function tandaiModelBermasalah(alasan, ulang) {
   setStatus("Model bermasalah", null, alasan);
   setZona(null, 0);
   gambarOverlay(null);
   if (!modelBermasalah) {
     modelBermasalah = true;
-    ucapkanSistem("Model bermasalah"); // diucapkan sekali
+    ucapkanModelBermasalah(++nomorUcapModel, generasi, ulang); // diucapkan sekali
   }
+}
+
+// Tingkat 2 seperti "Server bermasalah": tidak memotong suara lain. ucapkan() membuang tingkat 2 selagi ada
+// suara berbunyi, jadi tunggu sampai sepi supaya tetap terdengar.
+function ucapkanModelBermasalah(nomor, gen, ulang) {
+  if (nomor !== nomorUcapModel) return;
+  if (gen !== generasi) {
+    modelBermasalah = false; // Berhenti atau halaman tersembunyi: belum terucap
+    return;
+  }
+  if (window.speechSynthesis?.speaking) {
+    setTimeout(() => ucapkanModelBermasalah(nomor, gen, ulang), 250);
+    return;
+  }
+  ucapkan({ pesan: "Model bermasalah", tingkat: 2, ulang });
+}
+
+// Frame berhasil atau pemuatan baru dimulai: kegagalan berikutnya diucapkan lagi.
+function lupakanModelBermasalah() {
+  modelBermasalah = false;
+  nomorUcapModel += 1;
 }
 
 // Dipanggil sebelum kamera diambil. "siap", "gagal-model", atau "usang"
 // (halaman tersembunyi selagi memuat: jangan buka kamera, tekan Mulai lagi).
 async function muatOtakHp() {
   const gen = generasi;
+  lupakanModelBermasalah();
   bukaSuara(); // selagi masih dalam ketukan Mulai; memuat bisa lama
   setStatus("Memuat model…", null);
   try {
@@ -334,7 +360,7 @@ async function muatOtakHp() {
       setStatus("Tekan Mulai.", null);
       return "usang";
     }
-    tandaiModelBermasalah(err.message);
+    tandaiModelBermasalah(err.message, true);
     return "gagal-model";
   }
   if (gen !== generasi) {
@@ -379,7 +405,7 @@ async function siklus() {
         return;
       }
       if (gen !== generasi) return; // usang (dari sebelum jeda/Berhenti): buang
-      modelBermasalah = false;
+      lupakanModelBermasalah();
     } else {
       balasan = await kirimKeServer(jpeg);
       if (gen !== generasi) return; // usang (dari sebelum jeda/Berhenti): buang

@@ -1301,6 +1301,20 @@ async function tes(nama, fn) {
     cek("sesudahnya 'janet' dari pengguna menyala", d.bips === 2, d.bips);
   });
 
+  await tes("kata bangun + 'jelaskan' selama pesan ber-'Zanite' berbunyi maupun telat: wake dan perintah terkirim", async () => {
+    for (const [h, tunggu] of [["janet jelaskan sekitar", 0], ["janet lagi jelaskan sekitar", DURASI_BICARA + 700]]) {
+      const d = buatDunia();
+      await d.mulai();
+      d.ucap("Janet", true); await d.maju(150 + DURASI_BICARA + 100);
+      d.ucap("oh", true); await d.maju(6000);              // jendela berisi hasil: pengenal tidak dimulai ulang
+      const i = d.ucap("maaf", false);                     // mulai saat pesan berbunyi, jadi disaring
+      await d.maju(tunggu);
+      d.ucap(h, true, i); await d.maju(1500);
+      const kirim = d.zanite();
+      cek(h + ": wake perintah, terkirim 'jelaskan sekitar'", d.ctx.Zanite._uji.hitung.wake.perintah === 1 && kirim.length === 1 && JSON.parse(kirim[0].init.body).teks === "jelaskan sekitar", [d.ctx.Zanite._uji.hitung.wake, kirim.map((c) => c.init.body)]);
+    }
+  });
+
   await tes("hasil telat sesudah ekor: suara app tidak membangunkan; panggilan di ujung hasil yang sama menyala", async () => {
     for (const [akhir, bip] of [["", 1], [" zanit", 2]]) {
       const d = buatDunia();
