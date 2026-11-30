@@ -3,12 +3,15 @@
 Butuh src/web/model-hp (jalankan tools/siapkan_model_web.py lebih dulu) dan Node.
   venv\Scripts\python -m pytest tests/otak_hp/test_bangun_hp.py -v
 """
+import base64
+import hashlib
 import json
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "src" / "web"
@@ -17,10 +20,37 @@ sys.path.insert(0, str(ROOT / "tools"))
 import bangun_hp  # noqa: E402
 
 ORT = ("ort.webgpu.min.js", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm")
+MODEL = ("kotak.onnx", "seg.onnx")
+# potongan yang ada di model polos; tidak boleh terlihat di berkas mana pun dalam build
+PENANDA_ONNX = (b"graph_input_cast_0", b"ultralytics", b"model.0.conv")
 
 
 def berkas(folder):
     return {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+
+
+def info_build(keluar):
+    return json.loads((keluar / "model-hp" / "info.json").read_text(encoding="utf-8"))
+
+
+def buka(keluar, nama):
+    """Dekripsi model-hp/<nama>.enc dengan kunci dan IV dari info.json build itu."""
+    e = info_build(keluar)["enkripsi"]
+    isi = (keluar / "model-hp" / f"{nama}.enc").read_bytes()
+    return AESGCM(base64.b64decode(e["kunci"])).decrypt(base64.b64decode(e["iv"][nama]), isi, None)
+
+
+def web_tiruan(folder):
+    """src/web kecil dengan model-hp yang sha256-nya cocok."""
+    web = folder / "web"
+    (web / "model-hp" / "ort").mkdir(parents=True)
+    (web / "otak-config.js").write_bytes((WEB / "otak-config.js").read_bytes())
+    for nama in (*MODEL, *(f"ort/{n}" for n in ORT)):
+        (web / "model-hp" / nama).write_bytes(nama.encode())
+    sidik = lambda nama: hashlib.sha256(nama.encode()).hexdigest()
+    info = {"sha256": {n: sidik(n) for n in MODEL}, "ort": {"sha256": {n: sidik(f"ort/{n}") for n in ORT}}}
+    (web / "model-hp" / "info.json").write_text(json.dumps(info), encoding="utf-8")
+    return web
 
 
 @pytest.fixture(scope="module")
@@ -30,16 +60,110 @@ def dist(tmp_path_factory):
     return keluar
 
 
-def test_semua_berkas_ui_sama_byte_kecuali_otak_config(dist):
-    assert berkas(dist) == berkas(WEB) | {"vercel.json"}
-    beda = [n for n in sorted(berkas(WEB)) if (dist / n).read_bytes() != (WEB / n).read_bytes()]
-    assert beda == ["otak-config.js"]
+def test_semua_berkas_ui_sama_byte_kecuali_otak_config_dan_model(dist):
+    polos = {f"model-hp/{n}" for n in MODEL}
+    assert berkas(dist) == (berkas(WEB) - polos) | {f"{n}.enc" for n in polos} | {"vercel.json"}
+    beda = [n for n in sorted(berkas(WEB) - polos) if (dist / n).read_bytes() != (WEB / n).read_bytes()]
+    assert beda == ["model-hp/info.json", "otak-config.js"]
 
 
 def test_model_dan_ort_ikut(dist):
     ada = berkas(dist)
-    for nama in ("model-hp/info.json", "model-hp/kotak.onnx", "model-hp/seg.onnx", *(f"model-hp/ort/{n}" for n in ORT)):
+    for nama in ("model-hp/info.json", "model-hp/kotak.onnx.enc", "model-hp/seg.onnx.enc", *(f"model-hp/ort/{n}" for n in ORT)):
         assert nama in ada
+    for nama in ORT:  # ORT tidak dienkripsi
+        assert (dist / "model-hp" / "ort" / nama).read_bytes() == (WEB / "model-hp" / "ort" / nama).read_bytes()
+
+
+def test_tanpa_onnx_polos(dist):
+    assert [n for n in berkas(dist) if n.lower().endswith(".onnx")] == []
+    for nama in MODEL:
+        polos = (WEB / "model-hp" / nama).read_bytes()
+        sandi = (dist / "model-hp" / f"{nama}.enc").read_bytes()
+        assert len(sandi) == len(polos) + 16  # + tag GCM
+        assert sandi[:16] != polos[:16]  # kepala protobuf ONNX tidak terlihat
+        for penanda in PENANDA_ONNX:
+            assert penanda in polos and penanda not in sandi, (nama, penanda)
+
+
+def test_dekripsi_bolak_balik(dist):
+    info = info_build(dist)
+    asli = json.loads((WEB / "model-hp" / "info.json").read_text(encoding="utf-8"))
+    assert info.pop("terenkripsi") is True
+    enkripsi = info.pop("enkripsi")
+    assert info == asli  # keterangan model lainnya tetap
+    assert "terenkripsi" not in asli  # sumber (mode laptop) tidak berubah
+    assert enkripsi["algoritma"] == "AES-256-GCM"
+    assert len(base64.b64decode(enkripsi["kunci"])) == 32
+    iv = [base64.b64decode(enkripsi["iv"][n]) for n in MODEL]
+    assert [len(x) for x in iv] == [12, 12] and iv[0] != iv[1]
+    for nama in MODEL:
+        assert buka(dist, nama) == (WEB / "model-hp" / nama).read_bytes(), nama
+
+
+def test_kunci_baru_tiap_build_hanya_di_dist(tmp_path, capsys):
+    pantau = lambda: {
+        p: p.stat().st_mtime_ns
+        for folder in (WEB, ROOT / "tools")
+        for p in folder.rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts
+    }
+    sebelum = pantau()
+    keluar = tmp_path / "dist-hp"
+    assert bangun_hp.main(["--keluar", str(keluar)]) == 0
+    satu = info_build(keluar)["enkripsi"]
+    assert bangun_hp.main(["--keluar", str(keluar), "--force"]) == 0
+    dua = info_build(keluar)["enkripsi"]
+    assert satu["kunci"] != dua["kunci"]
+    assert all(satu["iv"][n] != dua["iv"][n] for n in MODEL)
+    assert buka(keluar, "kotak.onnx") == (WEB / "model-hp" / "kotak.onnx").read_bytes()
+
+    assert pantau() == sebelum  # tidak ada yang ditulis ke src/web atau tools
+    mentah = base64.b64decode(dua["kunci"])
+    bentuk = (mentah, dua["kunci"].encode(), mentah.hex().encode())
+    kena = [n for n in berkas(keluar) if any(b in (keluar / n).read_bytes() for b in bentuk)]
+    assert kena == ["model-hp/info.json"]
+    cetak = "".join(capsys.readouterr())
+    assert satu["kunci"] not in cetak and dua["kunci"] not in cetak  # kunci tidak dicetak
+
+
+def test_git_mengabaikan_semua_yang_memegang_kunci():
+    assert bangun_hp.TUJUAN == ROOT / "dist-hp"
+    for nama in ("info.json", "kotak.onnx.enc", "seg.onnx.enc"):
+        jalur = f"dist-hp/model-hp/{nama}"
+        assert subprocess.run(["git", "check-ignore", "-q", jalur], cwd=ROOT).returncode == 0, jalur
+    terlacak = subprocess.run(["git", "ls-files", "dist-hp"], cwd=ROOT, capture_output=True, text=True, check=True)
+    assert terlacak.stdout == ""
+
+
+def test_menolak_keluar_di_dalam_repo_selain_dist_hp(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"  # ROOT tiruan: tidak ada yang bisa tertulis ke repo sungguhan
+    monkeypatch.setattr(bangun_hp, "ROOT", repo)
+    for keluar in (repo / "src" / "web" / "x", repo / "bocor"):
+        assert bangun_hp.main(["--keluar", str(keluar)]) != 0, keluar
+        assert not keluar.exists()
+
+
+def test_menolak_onnx_polos_lama_di_tujuan(tmp_path, capsys):
+    keluar = tmp_path / "dist-hp"
+    (keluar / "model-hp").mkdir(parents=True)
+    (keluar / "model-hp" / "kotak.onnx").write_bytes(b"polos lama")
+
+    assert bangun_hp.main(["--keluar", str(keluar), "--force"]) != 0
+    assert berkas(keluar) == {"model-hp/kotak.onnx"}  # tidak ditulis apa pun, tidak dihapus apa pun
+    assert "model-hp/kotak.onnx" in capsys.readouterr().err
+
+
+def test_onnx_lain_di_sumber_tidak_ikut(tmp_path, monkeypatch):
+    web = web_tiruan(tmp_path)
+    (web / "model-hp" / "lama.onnx").write_bytes(b"model lama")
+    (web / "model-hp" / "CADANGAN.ONNX").write_bytes(b"cadangan")
+    monkeypatch.setattr(bangun_hp, "SUMBER", web)
+    keluar = tmp_path / "dist-hp"
+
+    assert bangun_hp.main(["--keluar", str(keluar)]) == 0
+    assert [n for n in berkas(keluar) if n.lower().endswith(".onnx")] == []
+    assert buka(keluar, "seg.onnx") == b"seg.onnx"
 
 
 def test_tanpa_cdn(dist):

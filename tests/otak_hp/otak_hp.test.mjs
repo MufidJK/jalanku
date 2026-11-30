@@ -27,8 +27,8 @@ const INFO = {
 const setTimeoutAsli = setTimeout; // tetap asli walau sebuah tes memalsukan setTimeout
 const tunda = (ms) => new Promise((r) => setTimeoutAsli(r, ms));
 
-// kunci yang ada di `hilang` -> 404
-function fetchTiruan({ hilang = [] } = {}) {
+// kunci yang ada di `hilang` -> 404; `info` dan isi berkas biner bisa diganti
+function fetchTiruan({ hilang = [], info = INFO, biner = {} } = {}) {
   const diminta = [];
   const fetch = async (url) => {
     diminta.push(url);
@@ -36,8 +36,8 @@ function fetchTiruan({ hilang = [] } = {}) {
     return {
       ok: true,
       status: 200,
-      json: async () => (url.endsWith("info.json") ? INFO : configLogika),
-      arrayBuffer: async () => Uint8Array.of(url.endsWith("seg.onnx") ? 2 : 1).buffer,
+      json: async () => (url.endsWith("info.json") ? info : configLogika),
+      arrayBuffer: async () => Uint8Array.from(biner[url] || [url.endsWith("seg.onnx") ? 2 : 1]).buffer,
     };
   };
   return { fetch, diminta, hilang };
@@ -45,7 +45,7 @@ function fetchTiruan({ hilang = [] } = {}) {
 
 // ort tiruan: model kotak mengeluarkan satu pilar di tengah bawah; seg tidak mendeteksi apa pun.
 function ortTiruan({ gagalBuat = [], gagalJalan = [], lamaMs = 0 } = {}) {
-  const catat = { dibuat: [], jalan: 0, bersamaan: 0, maksBersamaan: 0, dilepas: 0, masukan: [], rusak: false };
+  const catat = { dibuat: [], isi: [], jalan: 0, bersamaan: 0, maksBersamaan: 0, dilepas: 0, masukan: [], rusak: false };
   const kotak = new Float32Array(12);
   kotak.set([16, 24, 8, 16, 0.9]); // cx, cy, w, h, skor pilar (N = 1)
   const ort = {
@@ -57,6 +57,7 @@ function ortTiruan({ gagalBuat = [], gagalJalan = [], lamaMs = 0 } = {}) {
         if (gagalBuat.includes(backend)) throw new Error("tidak bisa " + backend);
         const seg = new Uint8Array(isi)[0] === 2;
         catat.dibuat.push((seg ? "seg:" : "kotak:") + backend);
+        catat.isi.push([...new Uint8Array(isi)]);
         return {
           inputNames: ["images"],
           outputNames: seg ? ["output0", "output1"] : ["output0"],
@@ -134,6 +135,43 @@ test("siapkanOtakHp: sekali muat, hasil disimpan; pemanggilan bersamaan berbagi"
   assert.equal(r.catat.jalan, 2); // pemanasan sekali per model
   assert.equal(typeof a.muatMs, "number");
   assert.equal(f.diminta.filter((u) => u === "model-hp/kotak.onnx").length, 1);
+});
+
+// Vektor tetap dibuat dengan AESGCM Python (cryptography): kunci = byte 0..31, sandi diakhiri tag GCM.
+const INFO_SANDI = {
+  ...INFO,
+  terenkripsi: true,
+  enkripsi: {
+    algoritma: "AES-256-GCM",
+    kunci: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    iv: { "kotak.onnx": "AAECAwQFBgcICQoL", "seg.onnx": "ZGVmZ2hpamtsbW5v" },
+  },
+};
+const SANDI = {
+  "model-hp/kotak.onnx.enc": Buffer.from("RgjCBbo+EclldOGnsApamTUhmjo=", "base64"),
+  "model-hp/seg.onnx.enc": Buffer.from("SjPsWky1Uj003WyKQ1Z/jwb0yww=", "base64"),
+};
+
+test("siapkanOtakHp: terenkripsi -> ambil .enc, dekripsi di memori, ORT menerima byte asli", async () => {
+  const f = fetchTiruan({ info: INFO_SANDI, biner: SANDI }), r = ortTiruan();
+  await otak({ fetch: f.fetch, ort: r.ort }).siapkanOtakHp();
+  assert.deepEqual([...f.diminta].sort(), ["logika-config.json", "model-hp/info.json", "model-hp/kotak.onnx.enc", "model-hp/seg.onnx.enc"]);
+  assert.deepEqual(r.catat.isi, [[1, 10, 20, 30], [2, 40, 50, 60]]);
+});
+
+test("siapkanOtakHp: kunci salah atau berkas diubah -> Gagal memuat model, tidak ada sesi", async () => {
+  const salah = { ...INFO_SANDI, enkripsi: { ...INFO_SANDI.enkripsi, kunci: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=" } };
+  const diubah = Buffer.from(SANDI["model-hp/seg.onnx.enc"]);
+  diubah[0] ^= 1;
+  for (const [nama, opsi] of [
+    ["kunci salah", { info: salah, biner: SANDI }],
+    ["berkas diubah", { info: INFO_SANDI, biner: { ...SANDI, "model-hp/seg.onnx.enc": diubah } }],
+    ["tanpa kunci", { info: { ...INFO, terenkripsi: true }, biner: SANDI }],
+  ]) {
+    const r = ortTiruan();
+    await assert.rejects(otak({ fetch: fetchTiruan(opsi).fetch, ort: r.ort }).siapkanOtakHp(), { message: "Gagal memuat model" }, nama);
+    assert.deepEqual(r.catat.dibuat, [], nama);
+  }
 });
 
 test("siapkanOtakHp: dasar menentukan folder model", async () => {

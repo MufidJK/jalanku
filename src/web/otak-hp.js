@@ -18,6 +18,7 @@
   const BATAS_MUAT_MS = 120000; // satu batas untuk seluruh pemuatan; jaringan tersendat tidak boleh menggantung
 
   const jam = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const dariBase64 = (teks) => Uint8Array.from(atob(teks), (c) => c.charCodeAt(0));
 
   // "webgpu" hanya kalau adapternya punya shader-f16 (model fp16); ?backend=wasm memaksa wasm.
   async function pilihBackend(navigatorLike, lokasi = akar.location) {
@@ -72,6 +73,16 @@
       return balasan;
     }
 
+    // Build Vercel (tools/bangun_hp.py): info.terenkripsi, model berupa <nama>.enc (AES-256-GCM).
+    // Hasil dekripsi hanya ada di memori dan langsung diberikan ke ORT; tidak pernah disimpan.
+    async function ambilModel(dasar, info, nama, signal) {
+      const isi = await ambilBerkas(dasar + nama + (info.terenkripsi ? ".enc" : ""), signal).then((b) => b.arrayBuffer());
+      if (!info.terenkripsi) return isi;
+      const { subtle } = ambilDep("crypto", "crypto");
+      const kunci = await subtle.importKey("raw", dariBase64(info.enkripsi.kunci), "AES-GCM", false, ["decrypt"]);
+      return subtle.decrypt({ name: "AES-GCM", iv: dariBase64(info.enkripsi.iv[nama]) }, kunci, isi);
+    }
+
     // Kedua sesi dibuat lalu dipanaskan sekali; kalau gagal di tengah, yang sudah jadi dilepas.
     async function buatSesi(ort, backend, imgsz, isi) {
       const sesi = {};
@@ -93,11 +104,12 @@
       const mulai = jam();
       const navigatorLike = ambilDep("navigator", "navigator");
       const ort = await muatOrt(navigatorLike);
+      const janjiInfo = ambilBerkas(dasar + "info.json", signal).then((b) => b.json()); // menentukan berkas model
       const [info, config, kotak, seg] = await Promise.all([
-        ambilBerkas(dasar + "info.json", signal).then((b) => b.json()),
+        janjiInfo,
         ambilBerkas("logika-config.json", signal).then((b) => b.json()),
-        ambilBerkas(dasar + "kotak.onnx", signal).then((b) => b.arrayBuffer()),
-        ambilBerkas(dasar + "seg.onnx", signal).then((b) => b.arrayBuffer()),
+        janjiInfo.then((i) => ambilModel(dasar, i, "kotak.onnx", signal)),
+        janjiInfo.then((i) => ambilModel(dasar, i, "seg.onnx", signal)),
       ]);
       if (signal.aborted) return null;
       const MesinLogika = ambilDep("MesinLogika", "MesinLogika");
