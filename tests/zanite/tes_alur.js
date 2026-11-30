@@ -1722,6 +1722,30 @@ async function tes(nama, fn) {
     }
   });
 
+  await tes("kata bangun di tengah hanya diterima bila gema memang dibuang dari hasil yang sama", async () => {
+    const dikirim = (d) => d.zanite().map((c) => JSON.parse(c.init.body).teks);
+    for (const h of ["teman saya janit jelasin sekitar", "pak dani jelaskan", "dikirim dekat janit jelasin sekitar"]) {
+      const d = buatDunia();
+      await d.mulai();
+      d.ucap(h, true);                                  // app diam: tidak ada yang dibuang
+      await d.maju(8000);
+      cek("app diam: tidak membangunkan: " + h, d.bips === 0 && d.zanite().length === 0, [d.bips, dikirim(d)]);
+    }
+    // app sedang bicara, tetapi tidak satu kata pun dari hasil ini milik app: aturan lama
+    const e = buatDunia();
+    await e.mulai();
+    e.peringatan("Kendaraan di kiri, dekat", 3); await e.maju(300);
+    e.ucap("teman saya janit jelasin sekitar", true);
+    await e.maju(8000);
+    cek("app bicara, tanpa potongan: tidak membangunkan", e.bips === 0 && e.zanite().length === 0 && e.ctx.Zanite._uji.hitung.gemaDipotong === 0, [e.bips, dikirim(e), e.ctx.Zanite._uji.hitung.gemaDipotong]);
+    // panggilan di awal tetap seperti biasa
+    const f = buatDunia();
+    await f.mulai();
+    f.ucap("janit jelasin sekitar", true);
+    await f.maju(1500);
+    cek("app diam, kata bangun di awal: wake + perintah", f.zanite().length === 1 && dikirim(f)[0] === "jelasin sekitar", dikirim(f));
+  });
+
   console.log("alur zanite: " + (total - gagal) + "/" + total + " lulus");
   console.log(gagal ? "GAGAL " + gagal : "semua lulus");
   process.exit(gagal ? 1 : 0);

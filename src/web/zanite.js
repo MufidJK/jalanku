@@ -455,7 +455,8 @@
   // asal: transkrip lengkap bila ada gema yang dibuang (hanya untuk log).
   function terimaTeks(now, key, mentah, final, saatBicara, asal) {
     if (!hidup || fatal) return;
-    const teks = ZA.ubahJadi(final ? ZA.dariPanggilan(mentah, pelacak.teksBicara()) : mentah);
+    // dariPanggilan HANYA bila penyaring gema membuang kata app dari hasil ini (asal terisi); selain itu kata bangun harus di awal
+    const teks = ZA.ubahJadi(final && asal ? ZA.dariPanggilan(mentah, pelacak.teksBicara()) : mentah);
     const c = catatan.get(key);
     if (c) { c.teks = teks; c.final = final; c.tAkhir = now; }
     else catatan.set(key, { teks, final, tPertama: now, tAkhir: now });

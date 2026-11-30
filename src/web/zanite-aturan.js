@@ -8,7 +8,7 @@
 //  - buatPelacakBicara(): kapan app sedang bicara (+ 500 ms sesudahnya) dan teks ucapan yang baru/sedang berbunyi.
 //  - sisaSetelahGema(): membuang gema ucapan app (di awal, potongan >= 3 kata di mana pun, ekor sesudah kata
 //    bangun); yang tersisa dianggap suara pengguna.
-//  - dariPanggilan(): hasil final dimulai dari "kata bangun + jelaskan" bila ada sisa gema di depannya.
+//  - dariPanggilan(): hasil final dimulai dari "kata bangun + jelaskan" (dipakai hanya bila ada gema yang dibuang).
 //  - buatJendela(): jendela perintah 6 detik dan kapan perintah dianggap selesai diucapkan.
 (function (root) {
   const ZC = typeof module !== "undefined" && module.exports ? require("./zanite-cocok.js") : root.ZaniteCocok;
