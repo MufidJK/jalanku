@@ -1689,6 +1689,39 @@ async function tes(nama, fn) {
     cek("ungu (biru > merah > hijau)", warna && +warna[3] > +warna[1] && +warna[1] > +warna[2] + 30, warna && warna[0]);
   });
 
+  await tes("satu napas di belakang sisa gema (log HP): hasil final membangunkan dan mengirim perintah", async () => {
+    const KIRI = "Kendaraan di kiri, dekat", HH = "Hati-hati, jalur tidak terlihat", TAK = "Maaf, tidak terdengar. Panggil Zanite lagi.";
+    const AWAL = "tidak terdengar panggil zanis lagi kendaraan dikirim dekat";
+    const LOG = AWAL + " hati-hati jalur tidak terlihat janit jelasin sekitar";
+    const dikirim = (d) => d.zanite().map((c) => JSON.parse(c.init.body).teks);
+    // jeda: jarak interim terakhir ke final; >= 1500 ms = pemicu menghitungnya sebagai ucapan baru
+    for (const jeda of [300, 2000]) {
+      const d = buatDunia();
+      await d.mulai();
+      d.peringatan(TAK, 3); await d.maju(400);
+      const idx = d.ucap("tidak terdengar", false);
+      await d.maju(500); d.peringatan(KIRI, 3);
+      await d.maju(300); d.ucap(AWAL, false, idx);
+      await d.maju(600); d.peringatan(HH, 3);
+      await d.maju(300); d.ucap(LOG, false, idx);
+      await d.maju(jeda);
+      cek("interim tidak membangunkan (jeda " + jeda + ")", d.bips === 0 && d.zanite().length === 0, [d.bips, dikirim(d)]);
+      d.ucap(LOG, true, idx);
+      await d.maju(1500);
+      cek("final: perintah 'jelasin sekitar' terkirim sekali (jeda " + jeda + ")", d.zanite().length === 1 && dikirim(d)[0] === "jelasin sekitar", dikirim(d));
+    }
+    for (const h of [AWAL + " hati-hati jalur tidak terlihat", AWAL + " hati-hati jalur tidak terlihat janit di depan ada apa"]) {
+      const d = buatDunia();
+      await d.mulai();
+      d.peringatan(KIRI, 3); await d.maju(300);
+      const idx = d.ucap("kendaraan", false);
+      d.peringatan(HH, 3); await d.maju(300);
+      d.ucap(h, true, idx);
+      await d.maju(8000);
+      cek("tanpa pasangan: tidak membangunkan: " + h, d.bips === 0 && d.zanite().length === 0, [d.bips, dikirim(d)]);
+    }
+  });
+
   console.log("alur zanite: " + (total - gagal) + "/" + total + " lulus");
   console.log(gagal ? "GAGAL " + gagal : "semua lulus");
   process.exit(gagal ? 1 : 0);

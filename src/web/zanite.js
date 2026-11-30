@@ -455,7 +455,7 @@
   // asal: transkrip lengkap bila ada gema yang dibuang (hanya untuk log).
   function terimaTeks(now, key, mentah, final, saatBicara, asal) {
     if (!hidup || fatal) return;
-    const teks = ZA.ubahJadi(mentah);
+    const teks = ZA.ubahJadi(final ? ZA.dariPanggilan(mentah, pelacak.teksBicara()) : mentah);
     const c = catatan.get(key);
     if (c) { c.teks = teks; c.final = final; c.tAkhir = now; }
     else catatan.set(key, { teks, final, tPertama: now, tAkhir: now });
@@ -599,7 +599,8 @@
     ++siklus;
     const w = bukaJendela(true);
     const t0 = e.utt ? e.utt.t0 : e.t;
-    for (const [key, c] of catatan) if (c.tPertama >= t0) w.terima(c.tAkhir, key, c.teks, c.final);
+    // tAkhir >= e.t: hasil yang baru saja membangunkan, walau ia sudah ada sebelum ucapan ini mulai (final yang telat)
+    for (const [key, c] of catatan) if (c.tPertama >= t0 || c.tAkhir >= e.t) w.terima(c.tAkhir, key, c.teks, c.final);
     jadwalJendela();
   }
 

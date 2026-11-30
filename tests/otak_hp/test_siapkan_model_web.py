@@ -42,6 +42,35 @@ def test_info_json(tmp_path):
         assert sha256(ROOT / info["sumber"][nama]) == info["sha256"][nama]
 
 
+BERKAS_ORT = ("ort.webgpu.min.js", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm")
+
+
+def test_berkas_ort(tmp_path):
+    assert siapkan_model_web.main(["--keluar", str(tmp_path)]) == 0
+    info = json.loads((tmp_path / "info.json").read_text(encoding="utf-8"))
+
+    assert info["ort"]["versi"] == "1.31.1"
+    assert info["ort"]["sumber"] == "vendor/ort-1.31.1"
+    assert sorted(info["ort"]["sha256"]) == sorted(BERKAS_ORT)
+    assert sorted(p.name for p in (tmp_path / "ort").iterdir()) == sorted(BERKAS_ORT)
+    for nama in BERKAS_ORT:
+        assert sha256(tmp_path / "ort" / nama) == info["ort"]["sha256"][nama]
+        assert sha256(ROOT / "vendor" / "ort-1.31.1" / nama) == info["ort"]["sha256"][nama]
+
+
+def test_vendor_rusak_atau_hilang_ditolak(tmp_path, monkeypatch):
+    vendor = tmp_path / "vendor"
+    vendor.mkdir()
+    monkeypatch.setattr(siapkan_model_web, "VENDOR_ORT", vendor)
+    keluar = tmp_path / "keluar"
+
+    assert siapkan_model_web.main(["--keluar", str(keluar)]) != 0  # hilang
+    for nama in BERKAS_ORT:
+        (vendor / nama).write_bytes(b"unduhan terpotong")
+    assert siapkan_model_web.main(["--keluar", str(keluar)]) != 0  # isi tidak cocok
+    assert not keluar.exists()
+
+
 def test_menolak_menimpa(tmp_path):
     assert siapkan_model_web.main(["--keluar", str(tmp_path)]) == 0
     (tmp_path / "info.json").write_text("{}", encoding="utf-8")
@@ -51,3 +80,13 @@ def test_menolak_menimpa(tmp_path):
 
     assert siapkan_model_web.main(["--keluar", str(tmp_path), "--force"]) == 0
     assert json.loads((tmp_path / "info.json").read_text(encoding="utf-8"))["imgsz"] == 416
+
+
+def test_menolak_menimpa_berkas_ort(tmp_path):
+    (tmp_path / "ort").mkdir()
+    lama = tmp_path / "ort" / "ort.webgpu.min.js"
+    lama.write_text("lama", encoding="utf-8")
+
+    assert siapkan_model_web.main(["--keluar", str(tmp_path)]) != 0
+    assert lama.read_text(encoding="utf-8") == "lama"
+    assert not (tmp_path / "info.json").exists()

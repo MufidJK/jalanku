@@ -408,6 +408,42 @@ for (const t of ["", "   ", "Zanite", "janet", "jani", "Danis", "eh zanite", "za
   // "sekitar" sesudahnya juga kata kalimat app itu, jadi tetap dibuang aturan ekor; perintahnya tetap "jelaskan"
   sama("... panggilan pengguna di posisi lain tetap wake", "katakan janet jelaskan sekitar untuk mulai janet jelaskan sekitar", "janet jelaskan", [T], []);
 
+  // hasil FINAL: "kata bangun + jelaskan" sesudah sisa gema yang salah dengar tetap perintah satu napas
+  {
+    const KIRI = "Kendaraan di kiri, dekat";
+    const LOG = "tidak terdengar panggil zanis lagi kendaraan dikirim dekat hati-hati jalur tidak terlihat janit jelasin sekitar";
+    const dari = (t, a) => ZA.dariPanggilan(t, a);
+    for (const sedang of [[HH], [KIRI, HH], []]) {
+      const s = ZA.sisaSetelahGema(LOG, [P, KIRI, HH], sedang);
+      cek("log HP: sisa sesudah gema (berbunyi " + sedang.length + ")", s === "dikirim dekat janit jelasin sekitar", s);
+      cek("log HP: wake + perintah 'jelasin sekitar' (berbunyi " + sedang.length + ")",
+        perintah(dari(s, [P, KIRI, HH])) === "jelasin sekitar", dari(s, [P, KIRI, HH]));
+    }
+    cek("sisa gema saja: tidak berubah, tidak menyala", dari("dikirim dekat", [KIRI]) === "dikirim dekat" && !menyala("dikirim dekat"));
+    for (const h of ["janit di depan ada apa", "dikirim dekat janit di depan ada apa", "dikirim dekat janit sekitar", "dikirim dekat jadi jelasin sekitar"]) {
+      cek("tanpa pasangan kata bangun + jelaskan: seperti sebelumnya: " + h, dari(h, [KIRI]) === h && !menyala(dari(h, [KIRI])), dari(h, [KIRI]));
+    }
+    cek("kata sopan di antaranya boleh; huruf asli dipertahankan",
+      dari("dikirim dekat, Janit tolong jelaskan sekitar", [KIRI]) === "Janit tolong jelaskan sekitar", dari("dikirim dekat, Janit tolong jelaskan sekitar", [KIRI]));
+    cek("pasangan di awal: tidak berubah", dari("Janit jelasin sekitar.", [KIRI]) === "Janit jelasin sekitar.");
+    const T2 = "Katakan Zanite jelaskan sekitar untuk mulai.";
+    cek("pasangan milik kalimat app di posisi itu: tidak dipakai", dari("katakan janet jelaskan sekitar", [T2]) === "katakan janet jelaskan sekitar");
+    cek("pasangan yang sama sesudah kata lain: panggilan pengguna", dari("dekat janet jelaskan sekitar", [T2]) === "janet jelaskan sekitar", dari("dekat janet jelaskan sekitar", [T2]));
+    for (const kalimat of BERZANITE) {
+      const kata = ZC.norm(kalimat).split(" "), z = kata.indexOf("zanite"), bocor = [];
+      for (const v of EJAAN_BANGUN.concat("za net")) {
+        const utuh = kata.slice(0, z).concat(v, kata.slice(z + 1)).join(" ");
+        for (const h of [utuh, "dikirim dekat " + utuh]) {
+          for (const sedang of [[kalimat], []]) {
+            const hasil = dari(ZA.sisaSetelahGema(h, [kalimat], sedang), [kalimat]);
+            if (menyala(hasil)) bocor.push(h + " -> " + hasil);
+          }
+        }
+      }
+      cek("hasil final kalimat ber-Zanite tidak membangunkan: " + kalimat, bocor.length === 0, [bocor.length, bocor.slice(0, 3)]);
+    }
+  }
+
   cek("potonganDari: gema balasan", ZA.potonganDari("iya ada yang bisa saya bantu", BALAS, 3) && ZA.potonganDari("yang bisa saya", BALAS, 3));
   cek("potonganDari: pertanyaan pengguna bukan gema", !ZA.potonganDari("ada tangga di depan", BALAS, 3) && !ZA.potonganDari("iya ada", BALAS, 3));
 }

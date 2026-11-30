@@ -8,6 +8,7 @@
 //  - buatPelacakBicara(): kapan app sedang bicara (+ 500 ms sesudahnya) dan teks ucapan yang baru/sedang berbunyi.
 //  - sisaSetelahGema(): membuang gema ucapan app (di awal, potongan >= 3 kata di mana pun, ekor sesudah kata
 //    bangun); yang tersisa dianggap suara pengguna.
+//  - dariPanggilan(): hasil final dimulai dari "kata bangun + jelaskan" bila ada sisa gema di depannya.
 //  - buatJendela(): jendela perintah 6 detik dan kapan perintah dianggap selesai diucapkan.
 (function (root) {
   const ZC = typeof module !== "undefined" && module.exports ? require("./zanite-cocok.js") : root.ZaniteCocok;
@@ -279,6 +280,17 @@
     return aman;
   }
 
+  // Hasil FINAL (sesudah gema dibuang): sisa gema yang salah dengar bisa tertinggal DI DEPAN panggilan ("dikirim dekat
+  // janit jelasin sekitar"), lalu klasifikasi() menolaknya. Teks dimulai dari "kata bangun + jelaskan" pertama yang
+  // bukan milik kalimat app; tanpa pasangan itu teks dikembalikan apa adanya.
+  function dariPanggilan(teks, teksApp) {
+    const asli = String(teks || "");
+    const kata = pecah(asli);
+    const aman = panggilanJelaskan(kata, (teksApp || []).map((t) => ({ w: token(t) })));
+    const awal = kata.find((x) => aman.has(x));
+    return awal && awal.n > 0 ? asli.slice(awal.i) : asli;
+  }
+
   // teksApp: ucapan app 60 detik terakhir. teksSedang: yang masih berbunyi (termasuk ekor). Hasil: sisa transkrip
   // ("" = seluruhnya gema; teks asli tanpa perubahan bila tidak ada yang dibuang).
   // Urutan: (0) tandai celah "Zanite", (1) gema di awal, (2) potongan panjang di mana pun, (3) ekor sesudah kata bangun, (4) semua kata bangun
@@ -485,7 +497,7 @@
     return [susunKepala(info), "", "== " + baris.length + " BARIS TERAKHIR ==", ...baris].join("\n");
   }
 
-  const api = { KATA_SOPAN, siapkanKataSopan, ubahJadi, jenisPerintah, ambilPerintah, buatPelacakBicara, sisaSetelahGema, potonganDari, buatJendela, susunKepala, susunLaporan };
+  const api = { KATA_SOPAN, siapkanKataSopan, ubahJadi, jenisPerintah, ambilPerintah, buatPelacakBicara, sisaSetelahGema, dariPanggilan, potonganDari, buatJendela, susunKepala, susunLaporan };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ZaniteAturan = api;
 })(typeof window !== "undefined" ? window : globalThis);

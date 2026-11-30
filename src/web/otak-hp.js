@@ -10,12 +10,12 @@
 (function (akar) {
   "use strict";
 
-  const VERSI_ORT = "1.31.1";
-  const DASAR_ORT = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${VERSI_ORT}/dist/`;
-  const SKRIP_ORT = DASAR_ORT + "ort.webgpu.min.js"; // berisi WebGPU dan wasm
+  // onnxruntime-web 1.31.1 dari asal yang sama (disalin tools/siapkan_model_web.py), tanpa CDN.
+  const DASAR_ORT = "model-hp/ort/";
+  const SKRIP_ORT = "ort.webgpu.min.js"; // berisi WebGPU dan wasm
   const PESAN_MUAT = "Gagal memuat model";
   const PESAN_PROSES = "Gagal memproses gambar";
-  const BATAS_MUAT_MS = 60000; // satu batas untuk seluruh pemuatan; jaringan tersendat tidak boleh menggantung
+  const BATAS_MUAT_MS = 120000; // satu batas untuk seluruh pemuatan; jaringan tersendat tidak boleh menggantung
 
   const jam = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -40,11 +40,11 @@
     let siap = null; // { ort, info, mesin, sesi: { kotak, seg } }
     let antrean = Promise.resolve();
 
-    function muatSkripOrt() {
+    function muatSkripOrt(dasarOrt) {
       const dokumen = ambilDep("dokumen", "document");
       return new Promise((selesai, gagal) => {
         const skrip = dokumen.createElement("script");
-        skrip.src = SKRIP_ORT;
+        skrip.src = dasarOrt + SKRIP_ORT;
         skrip.onload = () => (global.ort ? selesai(global.ort) : gagal(new Error("ort tidak tersedia")));
         skrip.onerror = () => {
           skrip.remove();
@@ -55,8 +55,10 @@
     }
 
     async function muatOrt(navigatorLike) {
-      const ort = ambilDep("ort", "ort") || (await muatSkripOrt());
-      ort.env.wasm.wasmPaths = DASAR_ORT;
+      // URL penuh: ORT meng-import() wasmPaths + nama .mjs, dan jalur "model-hp/..." ditolak import().
+      const dasarOrt = new URL(DASAR_ORT, ambilDep("lokasi", "location").href).href;
+      const ort = ambilDep("ort", "ort") || (await muatSkripOrt(dasarOrt));
+      ort.env.wasm.wasmPaths = dasarOrt;
       // utas > 1 butuh halaman cross-origin isolated (sama dengan halaman ukur HP)
       ort.env.wasm.numThreads = global.crossOriginIsolated ? Math.min(4, navigatorLike?.hardwareConcurrency || 4) : 1;
       ort.env.wasm.simd = true;

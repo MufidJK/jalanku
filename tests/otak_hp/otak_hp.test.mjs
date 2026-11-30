@@ -4,6 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const { buatOtakHp, pilihBackend } = require("../../src/web/otak-hp.js");
@@ -80,7 +82,7 @@ function ortTiruan({ gagalBuat = [], gagalJalan = [], lamaMs = 0 } = {}) {
 const gpu = (fitur) => ({ gpu: { requestAdapter: async () => (fitur ? { features: new Set(fitur) } : null) } });
 
 function otak({ fetch = fetchTiruan().fetch, ort = ortTiruan().ort, navigator = {}, ...lain } = {}) {
-  return buatOtakHp({ fetch, ort, navigator, inti, MesinLogika, lokasi: { search: "" }, catat: () => {}, ...lain });
+  return buatOtakHp({ fetch, ort, navigator, inti, MesinLogika, lokasi: { search: "", href: "https://hp.test/" }, catat: () => {}, ...lain });
 }
 
 // kanvas tiruan 16x32; `warna` = nilai semua piksel saat getImageData dipanggil
@@ -166,16 +168,17 @@ function dokumenTiruan(saatPasang) {
   };
 }
 
-test("siapkanOtakHp: memuat skrip ORT 1.31.1 sekali dan menyetel wasmPaths", async () => {
+test("siapkanOtakHp: skrip ORT dan wasmPaths dari asal yang sama (model-hp/ort/), dimuat sekali", async () => {
   const r = ortTiruan();
   const global = {};
   const dokumen = dokumenTiruan((el) => { global.ort = r.ort; el.onload(); });
-  const o = otak({ ort: null, dokumen, global });
+  const lokasi = { search: "?otak=hp", href: "https://hp.test/app/index.html?otak=hp" };
+  const o = otak({ ort: null, dokumen, global, lokasi });
   await o.siapkanOtakHp();
   await o.siapkanOtakHp();
   assert.equal(dokumen.skrip.length, 1);
-  assert.equal(dokumen.skrip[0].src, "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.js");
-  assert.equal(r.ort.env.wasm.wasmPaths, "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/");
+  assert.equal(dokumen.skrip[0].src, "https://hp.test/app/model-hp/ort/ort.webgpu.min.js");
+  assert.equal(r.ort.env.wasm.wasmPaths, "https://hp.test/app/model-hp/ort/"); // URL penuh, bukan relatif: dipakai import()
   assert.equal(r.ort.env.wasm.numThreads, 1); // halaman tidak cross-origin isolated
 });
 
@@ -186,10 +189,18 @@ test("siapkanOtakHp: skrip ORT gagal dimuat -> Gagal memuat model, tag dibuang",
   assert.equal(dokumen.skrip[0].dibuang, true);
 });
 
+test("tidak ada URL CDN di src/web (termasuk model-hp/ort)", () => {
+  const web = fileURLToPath(new URL("../../src/web/", import.meta.url));
+  const berkas = readdirSync(web, { recursive: true, withFileTypes: true }).filter((d) => d.isFile());
+  assert.ok(berkas.length > 10);
+  const kena = berkas.map((d) => `${d.parentPath}/${d.name}`).filter((p) => readFileSync(p).includes("cdn.jsdelivr"));
+  assert.deepEqual(kena, []);
+});
+
 const kosongkan = async () => { for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r)); };
 const macet = () => new Promise(() => {});
 
-test("siapkanOtakHp: satu batas 60 dtk (skrip ORT, info.json, model); sesudahnya bisa dicoba lagi", async (t) => {
+test("siapkanOtakHp: satu batas 120 dtk (skrip ORT, info.json, model); sesudahnya bisa dicoba lagi", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const mana of ["skrip", "model-hp/info.json", "model-hp/kotak.onnx", "model-hp/seg.onnx"]) {
     const f = fetchTiruan(), r = ortTiruan(), global = {}, sinyal = [];
@@ -207,9 +218,9 @@ test("siapkanOtakHp: satu batas 60 dtk (skrip ORT, info.json, model); sesudahnya
     let hasil = null;
     o.siapkanOtakHp().then(() => (hasil = "siap"), (e) => (hasil = e.message));
     await kosongkan();
-    t.mock.timers.tick(59999);
+    t.mock.timers.tick(119999);
     await kosongkan();
-    assert.equal(hasil, null, mana + ": belum 60 dtk");
+    assert.equal(hasil, null, mana + ": belum 120 dtk");
     t.mock.timers.tick(1);
     await kosongkan();
     assert.equal(hasil, "Gagal memuat model", mana);
@@ -235,7 +246,7 @@ test("siapkanOtakHp: muatan yang lewat batas lalu selesai belakangan dibuang, se
   let hasil = null;
   o.siapkanOtakHp().then(() => (hasil = "siap"), (e) => (hasil = e.message));
   await kosongkan();
-  t.mock.timers.tick(60000);
+  t.mock.timers.tick(120000);
   await kosongkan();
   assert.equal(hasil, "Gagal memuat model");
   await o.siapkanOtakHp(); // percobaan kedua berhasil
