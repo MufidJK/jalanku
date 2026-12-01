@@ -1,6 +1,6 @@
 # Status JalanKu
 
-Terakhir diperbarui: 30 November 2026
+Terakhir diperbarui: 1 Desember 2026
 
 ## Ringkasan
 Aplikasi ML pendeteksi rintangan dan jalur jalan untuk pengguna tunanetra lewat kamera HP, dengan peringatan suara, getar, dan tampilan, plus asisten suara Zanite. Proyek UAS Machine Learning (Mufid, Nicksen, Kenzu). Prototipe pendamping tongkat, bukan pengganti tongkat atau alat bantu resmi. Perkiraan jarak hanya kasar.
@@ -24,7 +24,7 @@ Tahap sekarang: demo ke dosen Rabu 2 Desember, lalu laporan dan video demo. Bata
 - Model final laptop: ensemble WBF 4 model YOLO (3 di imgsz 960, 1 di 1280) + segmentasi `r2-seg-v3` (imgsz 640). Ambang per kelas dikunci dari val
 - Test set dievaluasi satu kali sesudah semuanya dikunci (`docs/hasil-test-final.md`): mAP50 0,305, mAP50-95 0,172, F1 0,308 (val: mAP50 0,613). Peringatan tingkat frame: presisi 100% (0 salah dari 48 frame tanpa rintangan), recall 67%. Segmentasi jalur_jalan IoU 0,81; jalan_kendaraan gagal di test
 - Kecepatan laptop (RTX 4060, mode Performance): ensemble 49,5 ms per frame, seluruh request server sekitar 66-76 ms
-- Model HP: `hp-kotak-v3-416` + `hp-seg-v3-416`, ONNX fp16 (val: box mAP50 0,410, seg mask mAP50 0,595; 3,62 fps di Poco M4 Pro dengan seg tiap 2 frame). Distilasi dicoba 3 ronde dan ditutup (tidak lebih baik)
+- Model HP: `hp-kotak-v3-416` + `hp-seg-v3-416`, ONNX fp16, dilatih ulang di imgsz 416 (tahap 5b, `data/model-hp/5b/hasil.md`; val: box mAP50 0,440, seg mask mAP50 0,572; 4,24 fps di Poco M4 Pro pada menit 3-5 tes ketahanan, seg tiap 2 frame). Distilasi dicoba 3 ronde dan ditutup (tidak lebih baik)
 
 ### Aplikasi
 - Server (`src/server/`): FastAPI, ensemble + WBF, segmentasi, logika bahaya (kelas, posisi kiri/tengah/kanan 30/40/30, jarak dari tepi bawah kotak), stabilisasi antar frame, satu peringatan per frame
@@ -44,6 +44,10 @@ Tahap sekarang: demo ke dosen Rabu 2 Desember, lalu laporan dan video demo. Bata
 - Tes otomatis: logika 100%, Zanite (aturan, alur, server), otak HP (node + pytest)
 
 - **Zanite online** di Vercel (fungsi Python yang memakai ulang `zanite.py`, kunci di Environment Variables Vercel) dan **PWA** dengan cache offline, live di https://jalanku-id.vercel.app sejak 1 Desember (dites: Zanite menjawab 2,5-4,3 detik lewat 4G, halaman jalan offline). Rencana: `docs/superpowers/plans/2026-11-30-zanite-online-pwa.md`
+- 1 Des 2026: batas laju Zanite online bersama lewat Upstash Redis (cadangan: penghitung di memori kalau Redis tidak ada atau gagal)
+- 1 Des 2026: waktu per tahap otak HP di pil info dengan `?debug=1` (Poco M4 Pro, WebGPU: total sekitar 400-570 ms per frame; wasm 3,6-6,3 detik)
+- 1 Des 2026: suara seragam, 68 klip rekaman untuk kalimat tetap (volume 0,8, TTS tetap cadangan); alat `tools/suara_kalimat.py` dan `tools/potong_suara.py`
+- 1 Des 2026: README dalam dua bahasa (`README.md`, `README.en.md`)
 
 ## Sedang jalan
 - Persiapan demo Rabu 2 Desember dari `main` (merge `mufid/otak-hp` lebih dulu)
@@ -51,7 +55,7 @@ Tahap sekarang: demo ke dosen Rabu 2 Desember, lalu laporan dan video demo. Bata
 ## Belum
 - Laporan akhir dan video demo
 - Panduan UAS resmi dari dosen dan izin publikasi data kampus
-- Opsional sesudah demo: suara peringatan seragam di semua HP (rekaman), uji asap otomatis, batas laju Zanite online lewat Redis, percepatan mode HP
+- Opsional sesudah demo: uji asap otomatis, percepatan mode HP
 
 ## Keputusan
 - Data: dataset publik (link dicatat, tidak diunggah ulang) ditambah video kampus UBM Serpong; wajah diblur sebelum frame dibagikan
@@ -69,7 +73,7 @@ Tahap sekarang: demo ke dosen Rabu 2 Desember, lalu laporan dan video demo. Bata
 ## Keterbatasan yang sudah diketahui
 - Model turun sekitar setengah di lokasi yang belum pernah dilihat (domain gap), terutama taman dan bangku
 - Jarak dekat/sedang/jauh ditebak dari posisi tepi bawah kotak di layar, jadi ikut berubah saat sudut kamera berubah. Pakai pose pegang HP yang sama (di dada, lurus ke depan)
-- Model HP lebih lemah dari ensemble laptop (val mAP50 0,410 vs 0,613) dan lebih lambat (sekitar 1,5 frame per detik di HP uji)
+- Model HP lebih lemah dari ensemble laptop (val mAP50 0,440 vs 0,613) dan lebih lambat (sekitar 1,5 frame per detik di HP uji)
 - Enkripsi model menahan unduhan langsung, bukan rahasia mutlak: kunci harus ada di browser supaya model bisa jalan
 - Segmentasi bisa mengira furnitur berukir sebagai tangga, dan tidak mengenali eskalator sebagai tangga
 - Zanite bergantung pada LLM gratis (bisa lambat atau kena batas harian); mic HP yang tertutup baju menurunkan pengenalan kata "Zanite"
