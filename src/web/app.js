@@ -317,8 +317,19 @@ function tampilkanBalasan(balasan, latensiMs) {
       "Frame " + jumlah + " | " + Math.round(latensiMs) + " ms | objek: " +
       balasan.objek.length + " | ",
     spanJalur,
-    " | suara: " + namaSuara
+    " | suara: " + namaSuara,
+    ...barisWaktu(balasan)
   );
+}
+
+// Otak HP dengan ?debug=1: satu baris median waktu per tahap di bawah pil. Selain itu tidak ada apa-apa.
+function barisWaktu(balasan) {
+  const teks = PAKAI_OTAK_HP ? barisWaktuHp(MODE_DEBUG, balasan.waktu_hp) : "";
+  if (!teks) return [];
+  const baris = document.createElement("span");
+  baris.className = "waktu-hp";
+  baris.textContent = teks;
+  return [baris];
 }
 
 // --- Otak HP bermasalah (padanan tandaiServerBermasalah di server.js) ---

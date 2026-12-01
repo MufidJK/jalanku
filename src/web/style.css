@@ -237,6 +237,7 @@ body {
 #info .jalur.terbuka { color: #81c784; }
 #info .jalur.terhalang,
 #info .jalur.tidak_jelas { color: #ffd54f; }
+#info .waktu-hp { display: block; } /* hanya ?debug=1 di otak HP */
 
 /* Tombol */
 button {
