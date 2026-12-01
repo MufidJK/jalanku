@@ -150,19 +150,21 @@ test("ada klip: peringatan diputar dari rekaman, tanpa speechSynthesis; volume d
   assert.deepEqual(d.putar, [d.klipUntuk(PILAR.pesan)]);
   assert.deepEqual(d.synth.diucap, []);
   const a = d.audioDari(d.klipUntuk(PILAR.pesan));
-  assert.equal(a.volume, 0.4);
+  assert.equal(a.volume, 0.4 * 0.8, "klip: 0,8 x pengaturanSuara.volume");
   assert.equal(a.playbackRate, 1.5);
   assert.equal(a.preservesPitch, true);
   assert.equal(d.warn.length, 0);
 });
 
-test("tidak ada klip (teks bebas): speechSynthesis seperti sebelumnya", async () => {
+test("tidak ada klip (teks bebas): speechSynthesis seperti sebelumnya, volume 1 x pengaturanSuara.volume", async () => {
   const d = dunia();
   await d.buka();
+  vm.runInContext("pengaturanSuara.volume = 0.4;", d.ctx);
   d.ctx.ucapkanSistem(BEBAS);
   await d.maju(1);
   assert.deepEqual(d.putar, []);
   assert.deepEqual(d.synth.diucap, [BEBAS]);
+  assert.equal(d.synth.sedang.volume, 0.4);
 });
 
 test("?suara=tts: semua lewat speechSynthesis, manifest tidak diambil, satu console.warn", async () => {

@@ -5,6 +5,7 @@ const pengaturanSuara = {
   rate: 1,
   volume: 1,
 };
+const VOLUME_KLIP = 0.8; // klip rekaman lebih keras dari TTS (yang tidak bisa di atas 1,0): diputar 0,8 x volume
 
 let bisu = false;
 let pesanTerakhir = "";
@@ -160,7 +161,7 @@ function putarKlip(u, a) {
   const k = { u, audio: a, mulai: false, beres: false, pengaman: null };
   klipKini = k;
   tMulaiTunggu = null;
-  a.volume = pengaturanSuara.volume;
+  a.volume = pengaturanSuara.volume * VOLUME_KLIP;
   a.playbackRate = pengaturanSuara.rate;
   a.preservesPitch = true; // laju diubah, nada tetap
   a.currentTime = 0;
