@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rekam suara JalanKu</title>
+  <!-- Alat sekali pakai: tidak ditautkan dari app, tidak ikut build HP (tools/bangun_hp.py BUKAN_BUILD).
+       Membacakan setiap kalimat di rekam-suara.json (dibuat tools/suara_kalimat.py) dengan suara TTS yang sama
+       dengan app, untuk direkam layar lalu dipotong oleh tools/potong_suara.py. -->
+  <style>
+    body { font: 20px/1.5 sans-serif; margin: 24px; background: #000; color: #fff; }
+    button { font: inherit; padding: 16px 28px; margin: 8px 8px 0 0; border-radius: 12px; border: 0; }
+    #mulai { background: #F5C400; color: #000; }
+    #stop { background: #C62828; color: #fff; }
+    button:disabled { opacity: .4; }
+    #maju { font-size: 40px; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <p id="maju">memuat…</p>
+  <p id="suara">suara: -</p>
+  <button id="mulai" disabled>Mulai</button>
+  <button id="stop" disabled>Stop</button>
+  <script src="suara.js"></script>
+  <script>
+    "use strict";
+    const DIAM_AWAL_MS = 3000;   // sesudah ketukan Mulai, sebelum kalimat pertama
+    const JEDA_MS = 1500;        // diam di antara kalimat (pemisah untuk tools/potong_suara.py)
+    const maju = document.getElementById("maju");
+    const labelSuara = document.getElementById("suara");
+    const tombolMulai = document.getElementById("mulai");
+    const tombolStop = document.getElementById("stop");
+    let kalimat = [];
+    let jalan = 0;               // naik tiap Mulai/Stop: timer dan event dari putaran lama diabaikan
+    let kunci = null;
+
+    function namaSuaraKini() {
+      const v = pilihSuaraIndonesia();
+      return v ? v.name : "bawaan (tanpa id-ID)";
+    }
+    function tampilSuara() { labelSuara.textContent = "suara: " + namaSuaraKini(); }
+    window.speechSynthesis.addEventListener("voiceschanged", tampilSuara);
+
+    fetch("rekam-suara.json", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then((d) => {
+        kalimat = d.map((k) => k.ucap);
+        maju.textContent = "0 / " + kalimat.length;
+        tampilSuara();
+        tombolMulai.disabled = false;
+      })
+      .catch((e) => { maju.textContent = "rekam-suara.json gagal: " + e.message; });
+
+    function selesai(teks) {
+      jalan += 1;
+      window.speechSynthesis.cancel();
+      tombolMulai.disabled = false;
+      tombolStop.disabled = true;
+      maju.textContent = teks;
+      if (kunci) { kunci.release().catch(() => {}); kunci = null; }
+    }
+
+    function ucap(i, saya) {
+      if (saya !== jalan) return;
+      if (i >= kalimat.length) { selesai(kalimat.length + " / " + kalimat.length + " selesai"); return; }
+      maju.textContent = (i + 1) + " / " + kalimat.length;
+      const u = new SpeechSynthesisUtterance(kalimat[i]);
+      u.lang = "id-ID";
+      u.rate = 1;
+      u.volume = 1;
+      const v = pilihSuaraIndonesia();
+      if (v) u.voice = v;
+      // onend kadang tidak datang di Chrome HP: jangan menunggu selamanya (hasil rekaman tidak bisa dipakai).
+      const macet = setTimeout(() => { if (saya === jalan) selesai("macet di " + (i + 1) + " / " + kalimat.length + ", ulangi"); },
+        15000 + kalimat[i].length * 150);
+      u.onend = () => { clearTimeout(macet); if (saya === jalan) setTimeout(() => ucap(i + 1, saya), JEDA_MS); };
+      u.onerror = (e) => { clearTimeout(macet); if (saya === jalan) selesai("galat di " + (i + 1) + " / " + kalimat.length + " (" + e.error + "), ulangi"); };
+      window.speechSynthesis.speak(u);
+    }
+
+    tombolMulai.addEventListener("click", () => {
+      const saya = ++jalan;
+      tombolMulai.disabled = true;
+      tombolStop.disabled = false;
+      window.speechSynthesis.cancel();
+      const kosong = new SpeechSynthesisUtterance(" "); // membuka suara di dalam ketukan, seperti bukaSuara()
+      kosong.volume = 0;
+      window.speechSynthesis.speak(kosong);
+      tampilSuara();
+      if ("wakeLock" in navigator) navigator.wakeLock.request("screen").then((k) => { kunci = k; }).catch(() => {});
+      maju.textContent = "0 / " + kalimat.length;
+      setTimeout(() => ucap(0, saya), DIAM_AWAL_MS);
+    });
+
+    tombolStop.addEventListener("click", () => selesai("berhenti"));
+  </script>
+</body>
+</html>

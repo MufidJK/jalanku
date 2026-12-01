@@ -133,9 +133,21 @@
   // Otak HP (build online): log tidak pernah diunggah otomatis, hanya lewat "Salin log Zanite".
   const otakHp = () => typeof PAKAI_OTAK_HP !== "undefined" && !!PAKAI_OTAK_HP;
   // speechSynthesis.speaking sendiri tidak dipercaya (bisa macet true); hanya dipakai bersama catatan pelacak.
+  // appBicara: klip rekaman atau speechSynthesis berbunyi (suara.js sedangBicara); tanpa suara.js: speaking saja.
+  const appBicara = () => {
+    const s = root.speechSynthesis;
+    return typeof root.sedangBicara === "function" ? !!root.sedangBicara() : !!(s && s.speaking);
+  };
   const sedangBicara = () => {
     const s = root.speechSynthesis;
-    return pelacak.sedangBicara(!!(s && s.speaking), !!(s && s.pending));
+    return pelacak.sedangBicara(appBicara(), !!(s && s.pending));
+  };
+  // Memotong suara app: klip rekaman + speechSynthesis (suara.js hentikanSuara), atau speechSynthesis saja.
+  const hentikanSuaraApp = () => {
+    try {
+      if (typeof root.hentikanSuara === "function") root.hentikanSuara();
+      else if (root.speechSynthesis) root.speechSynthesis.cancel();
+    } catch (x) { /* abaikan */ }
   };
   let pemantauTimer = null;
   function pantauSintesis() {
@@ -562,10 +574,10 @@
     sedangBicara();                      // segarkan pelacak (menutup ucapan yang onend-nya tidak datang)
     const s = root.speechSynthesis;
     if (pelacak.adaTingkat3()) return;
-    if (pelacak.jumlah() > 0 || (s && (s.speaking || s.pending))) {
+    if (pelacak.jumlah() > 0 || appBicara() || (s && s.pending)) {
       debug("wake: cancel() (tercatat=" + pelacak.jumlah() + " speaking=" + !!(s && s.speaking) + " pending=" + !!(s && s.pending) + ")");
       sintesisDibatalkan();
-      try { s && s.cancel(); } catch (x) { /* abaikan */ }
+      hentikanSuaraApp();
     }
   }
 
@@ -598,7 +610,7 @@
       if (habis) {
         debug("balas: ucapan lain tidak selesai dalam " + TUNGGU_T3_MS / 1000 + " dtk, dipotong, lanjut");
         sintesisDibatalkan();
-        try { root.speechSynthesis && root.speechSynthesis.cancel(); } catch (x) { /* abaikan */ }
+        hentikanSuaraApp();
       }
       sesudahJedaCancel(() => {
         if (saya !== siklus) return;

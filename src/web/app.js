@@ -317,7 +317,7 @@ function tampilkanBalasan(balasan, latensiMs) {
       "Frame " + jumlah + " | " + Math.round(latensiMs) + " ms | objek: " +
       balasan.objek.length + " | ",
     spanJalur,
-    " | suara: " + namaSuara,
+    " | suara: " + namaSuara + (MODE_DEBUG && globalThis.suaraRekamanAktif?.() ? "+rekaman" : ""),
     ...barisWaktu(balasan)
   );
 }
@@ -355,7 +355,7 @@ function ucapkanModelBermasalah(nomor, gen, ulang) {
     modelBermasalah = false; // Berhenti atau halaman tersembunyi: belum terucap
     return;
   }
-  if (window.speechSynthesis?.speaking) {
+  if (globalThis.sedangBicara?.()) { // klip rekaman atau TTS
     setTimeout(() => ucapkanModelBermasalah(nomor, gen, ulang), 250);
     return;
   }
@@ -728,7 +728,7 @@ function jedaOtomatis() {
   hentikanLoop();
   zaniteMati("jedaOtomatis");
   lepasStream();
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  globalThis.hentikanSuara?.(); // klip rekaman dan speechSynthesis
   // aktif dan modeSuara tetap: pengguna kembali ke mode yang sama.
 }
 

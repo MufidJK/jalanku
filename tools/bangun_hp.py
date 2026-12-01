@@ -40,6 +40,8 @@ PYTHON_VERCEL = "3.12"
 SW_TEMPLAT = ROOT / "tools" / "sw_templat.js"
 # bukan berkas halaman, tidak disimpan service worker (api/ juga tidak)
 BUKAN_PRECACHE = ("vercel.json", "requirements.txt", ".python-version")
+# alat rekam suara (tools/suara_kalimat.py): hanya dibuka lewat server laptop, tidak ikut build
+BUKAN_BUILD = ("rekam-suara.html", "rekam-suara.json")
 
 # Baris otak-config.js yang membuat "laptop" jadi bawaan, dan penggantinya. Tiap pola harus cocok tepat sekali.
 UBAHAN = (
@@ -87,6 +89,19 @@ def model_bermasalah():
         n for n, h in daftar.items()
         if not (model / n).is_file() or hashlib.sha256((model / n).read_bytes()).hexdigest() != h
     ]
+
+
+def klip_hilang():
+    """Klip suara rekaman yang disebut suara-rekaman/manifest.json tetapi tidak ada. Tanpa manifest: [] (app pakai TTS).
+    Klip dan manifest ikut build seperti berkas lain, jadi juga masuk daftar simpan sw.js."""
+    manifest = SUMBER / "suara-rekaman" / "manifest.json"
+    if not manifest.is_file():
+        return []
+    try:
+        klip = json.loads(manifest.read_text(encoding="utf-8"))["klip"]
+    except (ValueError, KeyError):
+        return ["manifest.json"]
+    return sorted(n for n in klip.values() if not (manifest.parent / n).is_file())
 
 
 def enkripsi_model(model):
@@ -167,6 +182,10 @@ def main(argv):
     if rusak:
         print(f"model-hp belum siap ({', '.join(rusak)}). Jalankan tools/siapkan_model_web.py --force.", file=sys.stderr)
         return 1
+    hilang = klip_hilang()
+    if hilang:
+        print(f"suara-rekaman/manifest.json menyebut klip yang tidak ada: {', '.join(hilang)}", file=sys.stderr)
+        return 1
     try:
         config = bawaan_hp((SUMBER / "otak-config.js").read_bytes())
     except ValueError as e:
@@ -175,7 +194,7 @@ def main(argv):
 
     fungsi = berkas_fungsi()
     sandi, info = enkripsi_model(SUMBER / "model-hp")
-    isi = [n for n in berkas(SUMBER) if not n.lower().endswith(".onnx")]  # tidak ada model polos
+    isi = [n for n in berkas(SUMBER) if not n.lower().endswith(".onnx") and n not in BUKAN_BUILD]  # tidak ada model polos
     for nama in isi:
         (keluar / nama).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SUMBER / nama, keluar / nama)
