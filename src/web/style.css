@@ -156,7 +156,7 @@ body {
   font-weight: 800;
   line-height: 1.2;
 }
-/* Khusus "Kamera gagal: ...": boleh dua baris, tanpa mengecil */
+/* Khusus judul kegagalan kamera: boleh dua baris, tanpa mengecil */
 #status.dua-baris #status-teks {
   display: -webkit-box;
   -webkit-box-orient: vertical;

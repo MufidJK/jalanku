@@ -595,6 +595,39 @@ cek("ambilPerintah: ulangan dibuang", ZA.ambilPerintah("Janet Janet") === null &
   cek("peringatan berulang tidak menumpuk duplikat", p.teksBicara().length === 1, p.teksBicara());
 }
 
+// ---- satu napas: "jelasin" yang salah dengar (log HP, 1 Des) -- hanya bila langsung diikuti "sekitar"
+{
+  const sd = ZA.ubahSalahDengar;
+  const perintah = (h) => { const k = h && kl(h); return k && k.tipe === "perintah" ? k.cmd : null; };
+  const HH = "Hati-hati, jalur tidak terlihat";
+  const LOG = "hati-hati jalur tidak terlihat janit Yasin sekitar";
+  for (const salah of ["yasin", "Yasin", "gelasin", "kelasin", "jelas in", "jelasan"]) {
+    const h = sd("janit " + salah + " sekitar");
+    cek("salah dengar diterima: " + salah, h === "janit jelaskan sekitar" && perintah(h) === "jelaskan sekitar", h);
+    for (const t of ["janit " + salah, "Zanit " + salah, "janit " + salah + " dong sekitar", "janit " + salah + " di sekitar",
+      salah + " sekitar", "pak " + salah + " sekitar", "janit di " + salah + " sekitar"])
+      cek("salah dengar TIDAK diubah: " + t, sd(t) === t, sd(t));
+  }
+  cek("log HP 1 Des: hanya bentuk salah dengarnya yang diganti", sd(LOG) === "hati-hati jalur tidak terlihat janit jelaskan sekitar", sd(LOG));
+  const sisa = ZA.sisaSetelahGema(sd(LOG), [HH], [HH]);
+  cek("log HP 1 Des: sesudah gema = wake + 'jelaskan sekitar'", perintah(sisa) === "jelaskan sekitar", sisa);
+  cek("kata sopan di antaranya tetap boleh", perintah(sd("Zanite tolong coba gelasin sekitar saya")) === "jelaskan sekitar saya", sd("Zanite tolong coba gelasin sekitar saya"));
+  cek("ejaan pasangan ('za net')", perintah(sd("za net kelasin sekitar")) === "jelaskan sekitar", sd("za net kelasin sekitar"));
+}
+
+// ---- pelacak: teks ucapan sejak waktu tertentu (fokus Zanite)
+{
+  let t = 0; const p = ZA.buatPelacakBicara(() => t, 500);
+  const lama = p.mulai(15000, { teks: "Kendaraan di depan, dekat" }); t = 800; p.selesai(lama);
+  p.mulai(15000, { teks: "Hati-hati, jalur tidak terlihat" });
+  t = 900; const sejak = t; p.selesaiSemua();          // dimulai sebelum fokus, baru berakhir sesudahnya: tetap lama
+  t = 1100; const b = p.mulai(15000, { teks: "Iya" });
+  cek("sejak: hanya ucapan yang DIMULAI sejak itu (sedang berbunyi)", p.teksBicara(sejak).join("|") === "Iya", p.teksBicara(sejak));
+  t = 1900; p.selesai(b);
+  cek("sejak: hanya ucapan yang DIMULAI sejak itu (sudah selesai)", p.teksBicara(sejak).join("|") === "Iya", p.teksBicara(sejak));
+  cek("tanpa 'sejak': semua riwayat seperti sebelumnya", p.teksBicara().length === 3, p.teksBicara());
+}
+
 console.log("aturan zanite: " + (total - gagal) + "/" + total + " lulus");
 console.log(gagal ? "GAGAL " + gagal : "semua lulus");
 process.exit(gagal ? 1 : 0);

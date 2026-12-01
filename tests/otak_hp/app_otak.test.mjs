@@ -62,7 +62,10 @@ function elemen(catatan) {
     clientWidth: 0,
     isi: [],
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-    addEventListener() {},
+    ls: {},
+    addEventListener(jenis, f) {
+      this.ls[jenis] = f;
+    },
     setAttribute() {},
     focus() {},
     append(...bagian) {
@@ -570,6 +573,70 @@ test("service worker: gagal daftar hanya dicatat debug, kamera tetap jalan; tanp
   const tanpa = pasangApp({ search: "?otak=hp" });
   assert.equal(await tanpa.konteks.mulaiKamera(), "jalan");
   assert.equal(tanpa.hitung("register:"), 0);
+});
+
+// --- Teks kegagalan kamera ---
+const DIPAKAI = ["Kamera sedang dipakai aplikasi lain.", "Tutup aplikasi itu, lalu tekan Mulai lagi."];
+const DITOLAK = ["Izin kamera ditolak.", "Izinkan kamera di pengaturan browser, lalu tekan Mulai lagi."];
+const TIADA = ["Kamera tidak ditemukan di perangkat ini.", ""];
+const LAIN = ["Kamera gagal dibuka.", "Tekan Mulai lagi."];
+const KASUS_KAMERA = [
+  ["NotReadableError", DIPAKAI], ["TrackStartError", DIPAKAI], ["AbortError", DIPAKAI],
+  ["NotAllowedError", DITOLAK], ["SecurityError", DITOLAK], ["PermissionDeniedError", DITOLAK],
+  ["NotFoundError", TIADA], ["OverconstrainedError", TIADA], ["DevicesNotFoundError", TIADA],
+  ["TypeError", LAIN], ["", LAIN], ["constructor", LAIN],
+];
+
+function appKamera() {
+  const app = pasangApp();
+  const kelas = new Set();
+  app.elemenId("status").classList = {
+    add: (k) => kelas.add(k),
+    remove: (k) => kelas.delete(k),
+    toggle: (k, on) => (on ? kelas.add(k) : kelas.delete(k)),
+    contains: (k) => kelas.has(k),
+  };
+  const rusak = (nama) => {
+    app.konteks.navigator.mediaDevices.getUserMedia = async () => {
+      throw Object.assign(new Error("x"), { name: nama });
+    };
+  };
+  const diucap = () => app.catatan.filter((c) => c.startsWith("ucapkanSistem:")).map((c) => c.slice("ucapkanSistem:".length));
+  return { app, kelas, rusak, diucap };
+}
+
+test("kamera gagal: err.name dijadikan kalimat biasa, tampil dan diucapkan; nama mentah hanya di log debug", async () => {
+  for (const [nama, [judul, detail]] of KASUS_KAMERA) {
+    const { app, kelas, rusak, diucap } = appKamera();
+    rusak(nama);
+    assert.equal(await app.konteks.mulaiKamera(), "gagal", nama);
+    assert.deepEqual(app.status(), [judul, detail], nama);
+    assert.ok(kelas.has("dua-baris"), "judul boleh dua baris: " + nama);
+    assert.deepEqual(diucap(), [detail ? judul + " " + detail : judul], nama);
+    assert.ok(app.catatan.some((c) => c.startsWith("debug:") && c.endsWith("kamera gagal: " + nama)), nama);
+    if (nama) assert.ok(![...app.status(), ...diucap()].join(" ").includes(nama), "nama mentah tidak tampil: " + nama);
+
+    app.konteks.berhentiKamera();
+    assert.ok(!kelas.has("dua-baris"), "status lain kembali satu baris");
+  }
+});
+
+test("kamera gagal lewat Mode suara: diucapkan sekali", async () => {
+  const { app, rusak, diucap } = appKamera();
+  rusak("NotReadableError");
+  await app.elemenId("tombol-mode-suara").ls.click();
+  assert.deepEqual(diucap(), [DIPAKAI.join(" ")]);
+});
+
+test("kamera gagal saat lanjut otomatis: kalimat yang sama, tampil dan diucapkan", async () => {
+  const { app, rusak, diucap } = appKamera();
+  await app.konteks.mulaiKamera();
+  app.sembunyikan();
+  rusak("NotAllowedError");
+  await app.konteks.lanjutOtomatis();
+  assert.deepEqual(app.status(), DITOLAK);
+  assert.deepEqual(diucap(), [DITOLAK.join(" ")]);
+  assert.equal(app.tombol(), "Mulai");
 });
 
 test("index.html: otak-config.js paling awal; logika dan otak HP sebelum app.js", () => {

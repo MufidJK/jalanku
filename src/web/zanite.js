@@ -5,7 +5,7 @@
 // Android membunyikan suara Asisten Google). Pada hasil yang kata pertamanya datang saat app bicara (atau dalam ekor
 // TAIL_MS), tiap transkripnya dibersihkan dari kata-kata yang cocok dengan ucapan app 60 detik terakhir (gema:
 // peringatan, pesan sistem, balasan dan jawaban Zanite; di awal, potongan >= 3 kata di mana pun, dan ekor sesudah
-// kata bangun); hanya sisanya (suara pengguna) yang diteruskan ke pencocok kata bangun dan jendela perintah. Hasil yang mulai saat hening diteruskan utuh. Penjaga kedua terhadap bangun sendiri: aturan kata
+// kata bangun; hasil yang mulai sesudah balasan dalam fokus hanya dicocokkan dengan ucapan sejak fokus); hanya sisanya (suara pengguna) yang diteruskan ke pencocok kata bangun dan jendela perintah. Hasil yang mulai saat hening diteruskan utuh. Penjaga kedua terhadap bangun sendiri: aturan kata
 // bangun yang ketat (varian sendirian, diam 800/1200 ms).
 //
 // Fokus Zanite: hanya selama pengguna bicara, yaitu sejak kata bangun sampai perintah tertangkap (kirimPerintah
@@ -53,7 +53,7 @@
   const ULANG_AKHIR_MAKS = 3;         // unggahan penutup (Berhenti) yang gagal diulang paling banyak sekian kali
   const PENDAR_KATA_MS = 40;          // lama kilatan penuh per kata; sesudahnya CSS meredupkannya dalam ~150 ms
   const PENDAR_TANPA_KATA_MS = 700;   // tanpa satu pun event "boundary" sekian ms sejak ucapan mulai: berdenyut pelan
-  const VERSI = "zanite-app-12";
+  const VERSI = "zanite-app-13";
   const ULANG_STATUS_MS = 30000;      // otak HP: cek status yang tidak dijawab diulang tiap sekian ms
 
   const daftar = ZC.parseDaftar(ZC.DAFTAR_AWAL);
@@ -78,6 +78,7 @@
   let permintaanId = 0;
   let actx = null;
   let fokusAktif = false, fokusId = 0, fokusTimer = null;
+  let tFokus = 0, balasanDiucap = false;   // awal fokus ini, dan apakah balasan "Iya, ..." sudah mulai diucapkan
   let tTerimaBicara = -Infinity;   // kapan transkrip terakhir diterima saat app bicara
   let tCancelTerakhir = -Infinity; // kapan speechSynthesis.cancel() terakhir dipanggil (lewat sintesisDibatalkan)
   const ditahanDicatat = new Set(); // pesan peringatan yang sudah dicatat di log selama fokus ini
@@ -87,7 +88,7 @@
   let hasilDiJendela = 0;          // hasil yang datang sejak jendela perintah dibuka
   let cekPengenalTimer = null, tDenyut = -Infinity;
   const gemaPerKunci = new Map();  // kunci hasil -> waktu: hasil yang dibuang sebagai gema
-  const awalKunci = new Map();     // kunci hasil -> { bicara: app bicara saat kata pertamanya datang, t: pembaruan terakhir }
+  const awalKunci = new Map();     // kunci hasil -> { bicara: app bicara saat kata pertamanya datang, sejak: batas riwayat gema, t: pembaruan terakhir }
   let unggahTimer = null, pernahHidup = false;
   const tUnggah = new Map(), unggahTunda = new Map();   // sesi -> waktu unggah terakhir / pengatur waktu tunda
   const catatan = new Map();  // kunci hasil Chrome -> { teks, final, tPertama, tAkhir }
@@ -424,18 +425,22 @@
   function onResult(e, mySid) {
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i], key = mySid + ":" + i, final = r.isFinal;
-      const mentah = String((r[0] && r[0].transcript) || "").trim();
-      if (!mentah) continue;
+      const dengar = String((r[0] && r[0].transcript) || "").trim();
+      if (!dengar) continue;
+      const mentah = ZA.ubahSalahDengar(dengar);
+      if (mentah !== dengar) debug("salah dengar diubah: " + dengar);
       tHasil = jam();
       hasilDiJendela += 1;
       for (let j = 1; j < r.length; j++) debug("alt" + j + ": " + r[j].transcript);   // alternatif hanya dicatat
       const bicara = sedangBicara();       // juga menyegarkan pelacak sebelum teks app dibaca
       // Hanya hasil yang kata PERTAMANYA datang saat app bicara yang bisa memuat gema di awalnya.
       let awal = awalKunci.get(key);
-      if (!awal) { awal = { bicara }; awalKunci.set(key, awal); }
+      // Hasil yang MULAI sesudah balasan dalam fokus: satu-satunya ucapan app yang bisa bergema adalah yang dimulai sejak
+      // fokus (balasan, peringatan tingkat 3), jadi riwayat peringatan lama tidak ikut memangkas pertanyaan pengguna.
+      if (!awal) { awal = { bicara, sejak: fokusAktif && balasanDiucap ? tFokus : null }; awalKunci.set(key, awal); }
       awal.t = jam();
       for (const [k, v] of awalKunci) if (jam() - v.t > UMUR_KUNCI_MS) awalKunci.delete(k);
-      const sisa = awal.bicara ? ZA.sisaSetelahGema(mentah, pelacak.teksBicara(), pelacak.teksSedang()) : mentah;
+      const sisa = awal.bicara ? ZA.sisaSetelahGema(mentah, pelacak.teksBicara(awal.sejak), pelacak.teksSedang()) : mentah;
       if (!sisa) {
         hitung.gemaDibuang += 1;
         gemaPerKunci.set(key, jam());
@@ -534,6 +539,8 @@
   function mulaiFokus() {
     const id = ++fokusId;
     fokusAktif = true;
+    tFokus = jam();
+    balasanDiucap = false;
     clearTimeout(fokusTimer);
     fokusTimer = setTimeout(() => akhiriFokus(id, "batas " + FOKUS_MAKS_MS / 1000 + " dtk"), FOKUS_MAKS_MS);
     ditahanDicatat.clear();
@@ -597,6 +604,7 @@
         if (saya !== siklus) return;
         beep(() => {
           if (saya !== siklus) return;
+          balasanDiucap = true;
           ucapkanZ(BALAS, "balas").then((hasil) => {
             if (saya !== siklus) return;
             if (hasil === "gagal") {      // suara tidak mau berbunyi: tutup alur, mic tetap mendengar
@@ -1047,7 +1055,8 @@
     try {
       const tombol = root.document && root.document.getElementById("salin-log-zanite");
       if (!tombol) return;
-      tombol.hidden = false;
+      // hanya terlihat dengan ?debug=1 (kedua mode)
+      tombol.hidden = new URLSearchParams((root.location && root.location.search) || "").get("debug") !== "1";
       tombol.addEventListener("click", () => { salinLog(); });
     } catch (e) { /* abaikan */ }
   }
