@@ -97,7 +97,7 @@ async def tes_vercel_status():
     app = modul().buat_app(CONFIG, env={"GEMINI_API_KEY": KUNCI_PALSU})
     async with klien(app) as k:
         r = await k.get("/api/status")
-    cek(r.status_code == 200 and r.json() == {"siap": True, "model": "hp", "versi_kontrak": 1, "zanite": True}, f"status: {r.status_code} {r.text}")
+    cek(r.status_code == 200 and r.json() == {"siap": True, "model": "hp", "versi_kontrak": 1, "zanite": True, "batas_laju": "memori"}, f"status: {r.status_code} {r.text}")
     cek(KUNCI_PALSU not in r.text, "status: kunci bocor")
 
 

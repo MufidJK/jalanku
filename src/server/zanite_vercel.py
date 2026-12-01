@@ -32,7 +32,7 @@ def buat_app(bagian=None, env=None, penyedia=None):
 
     @app.get("/api/status")
     async def status():
-        return {"siap": True, "model": "hp", "versi_kontrak": 1, "zanite": bool(z.siap)}
+        return {"siap": True, "model": "hp", "versi_kontrak": 1, "zanite": bool(z.siap), "batas_laju": z.pembatas.nama}
 
     @app.post("/api/zanite")
     async def zanite_jawab(request: Request, x_sesi: str | None = Header(default=None, alias="X-Sesi")):

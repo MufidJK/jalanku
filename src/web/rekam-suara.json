@@ -1,0 +1,410 @@
+[
+ {
+  "id": "kendaraan-di-depan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Kendaraan di depan, dekat",
+  "ucap": "Kendaraan di depan, dekat"
+ },
+ {
+  "id": "kendaraan-di-depan-jauh",
+  "grup": "peringatan-objek",
+  "teks": "Kendaraan di depan, jauh",
+  "ucap": "Kendaraan di depan, jauh"
+ },
+ {
+  "id": "kendaraan-di-depan-sedang",
+  "grup": "peringatan-objek",
+  "teks": "Kendaraan di depan, sedang",
+  "ucap": "Kendaraan di depan, sedang"
+ },
+ {
+  "id": "kendaraan-di-kanan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Kendaraan di kanan, dekat",
+  "ucap": "Kendaraan di kanan, dekat"
+ },
+ {
+  "id": "kendaraan-di-kiri-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Kendaraan di kiri, dekat",
+  "ucap": "Kendaraan di kiri, dekat"
+ },
+ {
+  "id": "kursi-di-depan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Kursi di depan, dekat",
+  "ucap": "Kursi di depan, dekat"
+ },
+ {
+  "id": "kursi-di-depan-jauh",
+  "grup": "peringatan-objek",
+  "teks": "Kursi di depan, jauh",
+  "ucap": "Kursi di depan, jauh"
+ },
+ {
+  "id": "kursi-di-depan-sedang",
+  "grup": "peringatan-objek",
+  "teks": "Kursi di depan, sedang",
+  "ucap": "Kursi di depan, sedang"
+ },
+ {
+  "id": "kursi-di-kanan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Kursi di kanan, dekat",
+  "ucap": "Kursi di kanan, dekat"
+ },
+ {
+  "id": "kursi-di-kiri-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Kursi di kiri, dekat",
+  "ucap": "Kursi di kiri, dekat"
+ },
+ {
+  "id": "orang-di-depan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Orang di depan, dekat",
+  "ucap": "Orang di depan, dekat"
+ },
+ {
+  "id": "orang-di-depan-jauh",
+  "grup": "peringatan-objek",
+  "teks": "Orang di depan, jauh",
+  "ucap": "Orang di depan, jauh"
+ },
+ {
+  "id": "orang-di-depan-sedang",
+  "grup": "peringatan-objek",
+  "teks": "Orang di depan, sedang",
+  "ucap": "Orang di depan, sedang"
+ },
+ {
+  "id": "orang-di-kanan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Orang di kanan, dekat",
+  "ucap": "Orang di kanan, dekat"
+ },
+ {
+  "id": "orang-di-kiri-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Orang di kiri, dekat",
+  "ucap": "Orang di kiri, dekat"
+ },
+ {
+  "id": "pilar-di-depan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Pilar di depan, dekat",
+  "ucap": "Pilar di depan, dekat"
+ },
+ {
+  "id": "pilar-di-depan-jauh",
+  "grup": "peringatan-objek",
+  "teks": "Pilar di depan, jauh",
+  "ucap": "Pilar di depan, jauh"
+ },
+ {
+  "id": "pilar-di-depan-sedang",
+  "grup": "peringatan-objek",
+  "teks": "Pilar di depan, sedang",
+  "ucap": "Pilar di depan, sedang"
+ },
+ {
+  "id": "pilar-di-kanan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Pilar di kanan, dekat",
+  "ucap": "Pilar di kanan, dekat"
+ },
+ {
+  "id": "pilar-di-kiri-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Pilar di kiri, dekat",
+  "ucap": "Pilar di kiri, dekat"
+ },
+ {
+  "id": "pohon-di-depan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Pohon di depan, dekat",
+  "ucap": "Pohon di depan, dekat"
+ },
+ {
+  "id": "pohon-di-depan-jauh",
+  "grup": "peringatan-objek",
+  "teks": "Pohon di depan, jauh",
+  "ucap": "Pohon di depan, jauh"
+ },
+ {
+  "id": "pohon-di-depan-sedang",
+  "grup": "peringatan-objek",
+  "teks": "Pohon di depan, sedang",
+  "ucap": "Pohon di depan, sedang"
+ },
+ {
+  "id": "pohon-di-kanan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Pohon di kanan, dekat",
+  "ucap": "Pohon di kanan, dekat"
+ },
+ {
+  "id": "pohon-di-kiri-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Pohon di kiri, dekat",
+  "ucap": "Pohon di kiri, dekat"
+ },
+ {
+  "id": "tanaman-pot-di-depan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Tanaman pot di depan, dekat",
+  "ucap": "Tanaman pot di depan, dekat"
+ },
+ {
+  "id": "tanaman-pot-di-depan-jauh",
+  "grup": "peringatan-objek",
+  "teks": "Tanaman pot di depan, jauh",
+  "ucap": "Tanaman pot di depan, jauh"
+ },
+ {
+  "id": "tanaman-pot-di-depan-sedang",
+  "grup": "peringatan-objek",
+  "teks": "Tanaman pot di depan, sedang",
+  "ucap": "Tanaman pot di depan, sedang"
+ },
+ {
+  "id": "tanaman-pot-di-kanan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Tanaman pot di kanan, dekat",
+  "ucap": "Tanaman pot di kanan, dekat"
+ },
+ {
+  "id": "tanaman-pot-di-kiri-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Tanaman pot di kiri, dekat",
+  "ucap": "Tanaman pot di kiri, dekat"
+ },
+ {
+  "id": "tangga-di-depan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Tangga di depan, dekat",
+  "ucap": "Tangga di depan, dekat"
+ },
+ {
+  "id": "tangga-di-depan-jauh",
+  "grup": "peringatan-objek",
+  "teks": "Tangga di depan, jauh",
+  "ucap": "Tangga di depan, jauh"
+ },
+ {
+  "id": "tangga-di-depan-sedang",
+  "grup": "peringatan-objek",
+  "teks": "Tangga di depan, sedang",
+  "ucap": "Tangga di depan, sedang"
+ },
+ {
+  "id": "tangga-di-kanan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Tangga di kanan, dekat",
+  "ucap": "Tangga di kanan, dekat"
+ },
+ {
+  "id": "tangga-di-kiri-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Tangga di kiri, dekat",
+  "ucap": "Tangga di kiri, dekat"
+ },
+ {
+  "id": "tepian-di-depan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Tepian di depan, dekat",
+  "ucap": "Tepian di depan, dekat"
+ },
+ {
+  "id": "tepian-di-depan-jauh",
+  "grup": "peringatan-objek",
+  "teks": "Tepian di depan, jauh",
+  "ucap": "Tepian di depan, jauh"
+ },
+ {
+  "id": "tepian-di-depan-sedang",
+  "grup": "peringatan-objek",
+  "teks": "Tepian di depan, sedang",
+  "ucap": "Tepian di depan, sedang"
+ },
+ {
+  "id": "tepian-di-kanan-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Tepian di kanan, dekat",
+  "ucap": "Tepian di kanan, dekat"
+ },
+ {
+  "id": "tepian-di-kiri-dekat",
+  "grup": "peringatan-objek",
+  "teks": "Tepian di kiri, dekat",
+  "ucap": "Tepian di kiri, dekat"
+ },
+ {
+  "id": "area-kendaraan-hati-hati",
+  "grup": "peringatan-jalur",
+  "teks": "Area kendaraan, hati-hati",
+  "ucap": "Area kendaraan, hati-hati"
+ },
+ {
+  "id": "hati-hati-jalur-tidak-terlihat",
+  "grup": "peringatan-jalur",
+  "teks": "Hati-hati, jalur tidak terlihat",
+  "ucap": "Hati-hati, jalur tidak terlihat"
+ },
+ {
+  "id": "jalur-terhalang",
+  "grup": "peringatan-jalur",
+  "teks": "Jalur terhalang",
+  "ucap": "Jalur terhalang"
+ },
+ {
+  "id": "tangga-di-depan",
+  "grup": "peringatan-jalur",
+  "teks": "Tangga di depan",
+  "ucap": "Tangga di depan"
+ },
+ {
+  "id": "izin-kamera-ditolak-izinkan-kamera-di-pengaturan-browser-lal",
+  "grup": "sistem",
+  "teks": "Izin kamera ditolak. Izinkan kamera di pengaturan browser, lalu tekan Mulai lagi.",
+  "ucap": "Izin kamera ditolak. Izinkan kamera di pengaturan browser, lalu tekan Mulai lagi."
+ },
+ {
+  "id": "kamera-gagal-dibuka-tekan-mulai-lagi",
+  "grup": "sistem",
+  "teks": "Kamera gagal dibuka. Tekan Mulai lagi.",
+  "ucap": "Kamera gagal dibuka. Tekan Mulai lagi."
+ },
+ {
+  "id": "kamera-sedang-dipakai-aplikasi-lain-tutup-aplikasi-itu-lalu",
+  "grup": "sistem",
+  "teks": "Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu, lalu tekan Mulai lagi.",
+  "ucap": "Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu, lalu tekan Mulai lagi."
+ },
+ {
+  "id": "kamera-tidak-ditemukan-di-perangkat-ini",
+  "grup": "sistem",
+  "teks": "Kamera tidak ditemukan di perangkat ini.",
+  "ucap": "Kamera tidak ditemukan di perangkat ini."
+ },
+ {
+  "id": "lanjut",
+  "grup": "sistem",
+  "teks": "Lanjut.",
+  "ucap": "Lanjut."
+ },
+ {
+  "id": "mode-suara-aktif-tekan-lama-dua-detik-untuk-keluar",
+  "grup": "sistem",
+  "teks": "Mode suara aktif. Tekan lama dua detik untuk keluar.",
+  "ucap": "Mode suara aktif. Tekan lama dua detik untuk keluar."
+ },
+ {
+  "id": "mode-suara-mati",
+  "grup": "sistem",
+  "teks": "Mode suara mati.",
+  "ucap": "Mode suara mati."
+ },
+ {
+  "id": "model-bermasalah",
+  "grup": "sistem",
+  "teks": "Model bermasalah",
+  "ucap": "Model bermasalah"
+ },
+ {
+  "id": "server-bermasalah",
+  "grup": "sistem",
+  "teks": "Server bermasalah",
+  "ucap": "Server bermasalah"
+ },
+ {
+  "id": "batas-zanit-hari-ini-sudah-habis",
+  "grup": "zanite",
+  "teks": "Batas Zanite hari ini sudah habis.",
+  "ucap": "Batas Zanit hari ini sudah habis."
+ },
+ {
+  "id": "gambar-terlalu-besar-untuk-dikirim-ke-zanit",
+  "grup": "zanite",
+  "teks": "Gambar terlalu besar untuk dikirim ke Zanite.",
+  "ucap": "Gambar terlalu besar untuk dikirim ke Zanit."
+ },
+ {
+  "id": "iya-ada-yang-bisa-saya-bantu",
+  "grup": "zanite",
+  "teks": "Iya, ada yang bisa saya bantu?",
+  "ucap": "Iya, ada yang bisa saya bantu?"
+ },
+ {
+  "id": "izin-mikrofon-ditolak-zanit-mati",
+  "grup": "zanite",
+  "teks": "Izin mikrofon ditolak, Zanite mati.",
+  "ucap": "Izin mikrofon ditolak, Zanit mati."
+ },
+ {
+  "id": "maaf-zanit-tidak-bisa-membaca-permintaan-tadi-coba-ucapkan-s",
+  "grup": "zanite",
+  "teks": "Maaf, Zanite tidak bisa membaca permintaan tadi. Coba ucapkan sekali lagi.",
+  "ucap": "Maaf, Zanit tidak bisa membaca permintaan tadi. Coba ucapkan sekali lagi."
+ },
+ {
+  "id": "maaf-itu-tidak-bisa-saya-lakukan-silakan-tanya-tentang-sekit",
+  "grup": "zanite",
+  "teks": "Maaf, itu tidak bisa saya lakukan. Silakan tanya tentang sekitar Anda.",
+  "ucap": "Maaf, itu tidak bisa saya lakukan. Silakan tanya tentang sekitar Anda."
+ },
+ {
+  "id": "maaf-kamera-belum-siap",
+  "grup": "zanite",
+  "teks": "Maaf, kamera belum siap.",
+  "ucap": "Maaf, kamera belum siap."
+ },
+ {
+  "id": "maaf-saya-belum-bisa-menjelaskan-sekarang-ikuti-peringatan-j",
+  "grup": "zanite",
+  "teks": "Maaf, saya belum bisa menjelaskan sekarang. Ikuti peringatan JalanKu dan hati-hati.",
+  "ucap": "Maaf, saya belum bisa menjelaskan sekarang. Ikuti peringatan JalanKu dan hati-hati."
+ },
+ {
+  "id": "maaf-tidak-terdengar-panggil-zanit-lagi",
+  "grup": "zanite",
+  "teks": "Maaf, tidak terdengar. Panggil Zanite lagi.",
+  "ucap": "Maaf, tidak terdengar. Panggil Zanit lagi."
+ },
+ {
+  "id": "permintaan-ini-tidak-diterima-oleh-zanit",
+  "grup": "zanite",
+  "teks": "Permintaan ini tidak diterima oleh Zanite.",
+  "ucap": "Permintaan ini tidak diterima oleh Zanit."
+ },
+ {
+  "id": "saya-tidak-bisa-memastikan-jalannya-aman-ikuti-peringatan-ja",
+  "grup": "zanite",
+  "teks": "Saya tidak bisa memastikan jalannya aman. Ikuti peringatan JalanKu.",
+  "ucap": "Saya tidak bisa memastikan jalannya aman. Ikuti peringatan JalanKu."
+ },
+ {
+  "id": "sebentar",
+  "grup": "zanite",
+  "teks": "Sebentar.",
+  "ucap": "Sebentar."
+ },
+ {
+  "id": "tunggu-sebentar-zanit-baru-saja-menjawab",
+  "grup": "zanite",
+  "teks": "Tunggu sebentar, Zanite baru saja menjawab.",
+  "ucap": "Tunggu sebentar, Zanit baru saja menjawab."
+ },
+ {
+  "id": "zanit-belum-aktif-di-server",
+  "grup": "zanite",
+  "teks": "Zanite belum aktif di server.",
+  "ucap": "Zanit belum aktif di server."
+ },
+ {
+  "id": "zanit-butuh-internet-atau-server-sedang-bermasalah",
+  "grup": "zanite",
+  "teks": "Zanite butuh internet atau server sedang bermasalah.",
+  "ucap": "Zanit butuh internet atau server sedang bermasalah."
+ }
+]

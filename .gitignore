@@ -240,6 +240,7 @@ data/*
 kaggle.json
 .kaggle/
 .env.*
+!.env.example
 
 
 .claude/settings.local.json

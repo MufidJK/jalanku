@@ -156,7 +156,7 @@ body {
   font-weight: 800;
   line-height: 1.2;
 }
-/* Khusus "Kamera gagal: ...": boleh dua baris, tanpa mengecil */
+/* Khusus judul kegagalan kamera: boleh dua baris, tanpa mengecil */
 #status.dua-baris #status-teks {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -237,6 +237,7 @@ body {
 #info .jalur.terbuka { color: #81c784; }
 #info .jalur.terhalang,
 #info .jalur.tidak_jelas { color: #ffd54f; }
+#info .waktu-hp { display: block; } /* hanya ?debug=1 di otak HP */
 
 /* Tombol */
 button {

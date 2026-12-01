@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const { buatOtakHp, pilihBackend } = require("../../src/web/otak-hp.js");
+const { buatOtakHp, pilihBackend, buatRiwayatWaktu } = require("../../src/web/otak-hp.js");
 const inti = require("../../src/web/otak-hp-inti.js");
 const { MesinLogika } = require("../../src/web/logika.js");
 const configLogika = require("../../src/web/logika-config.json");
@@ -301,7 +301,7 @@ test("prosesFrameHp: keluaran kontrak v1 dari MesinLogika", async () => {
   await o.siapkanOtakHp();
   const satu = await o.prosesFrameHp(kanvasTiruan(), "s1");
   const dua = await o.prosesFrameHp(kanvasTiruan(), "s1");
-  assert.deepEqual(Object.keys(dua).sort(), ["jalur", "objek", "peringatan", "versi_kontrak", "waktu_ms"]);
+  assert.deepEqual(Object.keys(dua).sort(), ["jalur", "objek", "peringatan", "versi_kontrak", "waktu_hp", "waktu_ms"]);
   assert.equal(dua.versi_kontrak, 1);
   assert.equal(typeof dua.waktu_ms, "number");
   assert.equal(satu.peringatan, null); // belum stabil
@@ -309,6 +309,53 @@ test("prosesFrameHp: keluaran kontrak v1 dari MesinLogika", async () => {
   assert.equal(dua.objek[0].kelas, "pilar");
   assert.equal(dua.jalur.status, "tidak_jelas");
   assert.deepEqual(r.catat.masukan.at(-1).dims, [1, 3, 32, 32]);
+});
+
+const TAHAP = ["ambil", "pra", "kotak", "seg", "dekode", "logika", "total"];
+
+test("prosesFrameHp: waktu_hp berisi backend, ukuran kanvas, dan semua tahap; median = rata-rata dua frame", async () => {
+  const r = ortTiruan({ lamaMs: 5 });
+  const o = otak({ ort: r.ort });
+  await o.siapkanOtakHp();
+  const satu = (await o.prosesFrameHp(kanvasTiruan(), "s")).waktu_hp;
+  const dua = (await o.prosesFrameHp(kanvasTiruan(), "s")).waktu_hp;
+  assert.deepEqual(Object.keys(dua).sort(), ["backend", "h", "median", "ms", "w"]);
+  assert.deepEqual([dua.backend, dua.w, dua.h], ["wasm", 16, 32]);
+  for (const w of [satu, dua]) {
+    assert.deepEqual(Object.keys(w.ms), TAHAP);
+    assert.deepEqual(Object.keys(w.median), TAHAP);
+    for (const t of TAHAP) assert.ok(Number.isFinite(w.ms[t]) && w.ms[t] >= 0, t);
+    const jumlah = TAHAP.slice(0, -1).reduce((s, t) => s + w.ms[t], 0);
+    assert.ok(Math.abs(w.ms.total - jumlah) < 1e-6, "total = jumlah tahap");
+  }
+  assert.ok(dua.ms.kotak >= 4 && dua.ms.seg >= 4, "session.run tercatat di kotak dan seg");
+  assert.deepEqual(satu.median, satu.ms);
+  for (const t of TAHAP) assert.ok(Math.abs(dua.median[t] - (satu.ms[t] + dua.ms[t]) / 2) < 1e-9, t);
+});
+
+test("prosesFrameHp: waktu_hp.backend mengikuti sesi yang benar-benar jalan (webgpu atau cadangan wasm)", async () => {
+  const pakai = async (opsi) => {
+    const o = otak({ ort: ortTiruan(opsi).ort, navigator: gpu(["shader-f16"]) });
+    await o.siapkanOtakHp();
+    return (await o.prosesFrameHp(kanvasTiruan(), "s")).waktu_hp.backend;
+  };
+  assert.equal(await pakai({}), "webgpu");
+  assert.equal(await pakai({ gagalBuat: ["webgpu"] }), "wasm");
+});
+
+test("buatRiwayatWaktu: median per tahap atas 30 frame terakhir", () => {
+  const catat = buatRiwayatWaktu();
+  const frame = (v) => Object.fromEntries(TAHAP.map((t, i) => [t, v * (i + 1)]));
+  assert.deepEqual(catat(frame(3)), frame(3));
+  assert.equal(catat(frame(1)).pra, 4); // (3 + 1) / 2 * 2
+  assert.equal(catat(frame(100)).ambil, 3); // ganjil: nilai tengah, bukan rata-rata
+  let m;
+  for (let v = 1; v <= 35; v++) m = catat(frame(v)); // tinggal 6..35
+  assert.equal(m.ambil, 20.5);
+  assert.equal(m.total, 20.5 * 7);
+  const kecil = buatRiwayatWaktu(3);
+  for (const v of [50, 1, 2, 3]) m = kecil(frame(v));
+  assert.equal(m.ambil, 2, "frame tertua (50) sudah keluar");
 });
 
 test("prosesFrameHp is serialized", async () => {

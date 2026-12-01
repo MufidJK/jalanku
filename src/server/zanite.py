@@ -19,12 +19,14 @@ import binascii
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import secrets
 import time
 import unicodedata
 from collections import OrderedDict, deque, namedtuple
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -56,6 +58,11 @@ JARAK_LOG_AKHIR_S = 2         # unggahan penutup (?akhir=1: Berhenti / halaman d
 LOG_PER_MENIT = 30            # semua sesi (kunci sesi dari klien bisa diganti-ganti)
 MAKS_LOG_DICATAT = 200        # batas kamus sesi -> berkas / waktu unggah
 MAKS_KLIEN_DICATAT = 1000     # batas kamus penghitung per IP
+# Batas laju bersama di Upstash Redis (hanya build Vercel)
+BATAS_REDIS_S = 0.8
+WIB = timezone(timedelta(hours=7))    # Asia/Jakarta tanpa DST; tidak bergantung pada tzdata di fungsi Vercel
+UMUR_KUNCI_MENIT_S = 120
+UMUR_KUNCI_HARI_S = 172800
 
 UCAPAN_BAWAAN = "jelaskan sekitar"
 
@@ -551,6 +558,8 @@ class PembatasLaju:
     di dalam handler tidak pernah jalan karena slowapi melempar sebelum handler dipanggil.
     Di sini jalur batas ada di dalam handler dan diuji."""
 
+    nama = "memori"                 # dilaporkan /api/status di Vercel
+
     def __init__(self, per_menit_klien, per_menit_global, per_hari_global, jam=time.monotonic):
         self.per_menit_klien = per_menit_klien
         self.per_menit_global = per_menit_global
@@ -600,6 +609,84 @@ class PembatasLaju:
 
     def lepas(self, sesi):
         self._berjalan.discard(sesi)
+
+    async def minta(self, ip, sesi):
+        """coba() yang bisa ditunggu: dipakai Zanite.tangani (PembatasRedis menimpanya)."""
+        return self.coba(ip, sesi)
+
+
+class PembatasRedis(PembatasLaju):
+    """Batas yang sama, dihitung bersama semua instance fungsi Vercel lewat Upstash Redis (REST). Jendela tetap per menit
+    dan per hari WIB; satu panggilan /pipeline per permintaan (INCR + EXPIRE untuk tiga kunci), baru diputuskan:
+    "klien", "global", "hari". Permintaan yang ditolak dibatalkan (satu panggilan lagi: DECR) dari hitungan global per
+    menit dan per hari, tetapi tetap terhitung per IP: pengirim berlebihan tetap dibatasi tanpa menguras kuota bersama.
+    Satu-per-sesi tetap di memori. Redis gagal apa pun sebabnya: permintaan itu dinilai pembatas memori (induk).
+    Pembatalan yang gagal tidak diulang. Tiap jenis kegagalan dicatat sekali per instance, hanya jenis galatnya."""
+
+    nama = "redis"
+
+    def __init__(self, url, token, per_menit_klien, per_menit_global, per_hari_global, jam=time.monotonic, waktu=time.time):
+        import httpx
+        super().__init__(per_menit_klien, per_menit_global, per_hari_global, jam)
+        self._url = url.rstrip("/") + "/pipeline"
+        self._token = token
+        self.waktu = waktu                  # jam dinding untuk nama kunci
+        self.client = httpx.AsyncClient()
+        self._sudah_dicatat = set()         # kegagalan yang sudah masuk log
+        logging.getLogger("httpx").setLevel(logging.WARNING)     # di tingkat INFO httpx mencatat URL tiap permintaan
+
+    def __repr__(self):
+        return "PembatasRedis()"            # URL dan token tidak pernah ditampilkan
+
+    async def _pipeline(self, perintah):
+        """Satu panggilan /pipeline: hasil tiap perintah. Melempar kalau panggilan atau salah satu perintahnya gagal."""
+        r = await self.client.post(self._url, json=perintah, headers={"Authorization": f"Bearer {self._token}"},
+                                   timeout=BATAS_REDIS_S)
+        r.raise_for_status()
+        isi = r.json()
+        return [isi[i]["result"] for i in range(len(perintah))]     # perintah gagal: "error", tanpa "result"
+
+    def _catat_gagal(self, apa, e):
+        if apa not in self._sudah_dicatat:
+            self._sudah_dicatat.add(apa)
+            catat(f"batas-laju: {apa} ({type(e).__name__})")
+
+    async def _hitung(self, ip):
+        """([ip menit ini, global menit ini, global hari ini], [kunci global menit, kunci hari]); hitungannya sudah
+        termasuk permintaan ini."""
+        t = datetime.fromtimestamp(self.waktu(), WIB)
+        menit, hari = t.strftime("%Y%m%d%H%M"), t.strftime("%Y%m%d")
+        kunci = ((f"jalanku:zanite:ip:{ip}:{menit}", UMUR_KUNCI_MENIT_S),
+                 (f"jalanku:zanite:global:{menit}", UMUR_KUNCI_MENIT_S),
+                 (f"jalanku:zanite:hari:{hari}", UMUR_KUNCI_HARI_S))
+        perintah = [p for k, umur in kunci for p in (["INCR", k], ["EXPIRE", k, umur])]
+        hitungan = (await self._pipeline(perintah))[::2]      # hasil INCR saja
+        if not all(type(n) is int for n in hitungan):
+            raise ValueError("hitungan bukan angka")
+        return hitungan, [k for k, _ in kunci[1:]]
+
+    async def minta(self, ip, sesi):
+        if sesi in self._berjalan:
+            return "sesi"
+        self._berjalan.add(sesi)            # sebelum await: permintaan kedua dari sesi ini langsung ditolak
+        try:
+            (n_klien, n_global, n_hari), bersama = await self._hitung(ip)
+        except Exception as e:
+            self.lepas(sesi)
+            self._catat_gagal("redis gagal, pakai memori", e)
+            return self.coba(ip, sesi)
+        except BaseException:               # dibatalkan: sesi jangan tertahan
+            self.lepas(sesi)
+            raise
+        alasan = ("klien" if n_klien > self.per_menit_klien else "global" if n_global > self.per_menit_global
+                  else "hari" if n_hari > self.per_hari_global else None)
+        if alasan:
+            self.lepas(sesi)                # sebelum await: pembatalan di bawah tidak menahan sesi
+            try:
+                await self._pipeline([["DECR", k] for k in bersama])
+            except Exception as e:          # keputusan tetap berlaku; tidak diulang
+                self._catat_gagal("redis gagal membatalkan hitungan", e)
+        return alasan
 
 
 # ---------------------------------------------------------------- layanan
@@ -946,7 +1033,7 @@ class Zanite:
 
         # 4. Batas laju (di dalam handler, bukan middleware: jalur ini benar-benar dijalankan dan diuji)
         ip = ip_klien(request)
-        alasan = self.pembatas.coba(ip, sesi)
+        alasan = await self.pembatas.minta(ip, sesi)
         if alasan:
             self._log(sesi, t0, "batas", alasan)
             return self._balas(429, TEKS_BATAS_HARI if alasan == "hari" else TEKS_BATAS, "batas", alasan)
@@ -1144,9 +1231,20 @@ def buat_zanite(config, root):
 
 def buat_zanite_env(bagian, env=None):
     """Untuk Vercel: bagian = bagian `zanite:` config, kunci hanya dari env (bawaan os.environ). Tanpa .env, tanpa
-    berkas log, tanpa log HP; petunjuk deteksi dari HP diterima. Tidak melempar."""
+    berkas log, tanpa log HP; petunjuk deteksi dari HP diterima. KV_REST_API_URL + KV_REST_API_TOKEN (Upstash) ada:
+    batas laju bersama di Redis, selain itu di memori. Tidak melempar."""
     atur_berkas_log(None)
-    return _rakit_zanite(Pengaturan(bagian), lambda: os.environ if env is None else env, terima_deteksi_klien=True)
+    z = _rakit_zanite(Pengaturan(bagian), lambda: os.environ if env is None else env, terima_deteksi_klien=True)
+    try:
+        sumber = os.environ if env is None else env
+        url = sumber.get("KV_REST_API_URL", "").strip()
+        token = sumber.pop("KV_REST_API_TOKEN", "").strip()      # dicabut seperti kunci API
+        if url and token:
+            p = z.pengaturan
+            z.pembatas = PembatasRedis(url, token, p.per_menit_per_klien, p.per_menit_global, p.per_hari_global, z.jam)
+    except Exception as e:
+        catat(f"batas-laju: redis gagal, pakai memori ({type(e).__name__})")
+    return z
 
 
 def _rakit_zanite(pengaturan, baca_env, **opsi):

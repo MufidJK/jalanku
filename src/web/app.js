@@ -61,12 +61,23 @@ let bannerTanpaPeringatan = null; // "terbuka" | "tidak_jelas" | "terhalang" | n
 let hitungTerbuka = 0;
 let hitungTidakTerbuka = 0;
 
+// Kegagalan kamera dalam bahasa biasa: [judul, detail, nama err yang termasuk]. err.name hanya ke log debug.
+const KAMERA_GAGAL = [
+  ["Kamera sedang dipakai aplikasi lain.", "Tutup aplikasi itu, lalu tekan Mulai lagi.",
+    ["NotReadableError", "TrackStartError", "AbortError"]],
+  ["Izin kamera ditolak.", "Izinkan kamera di pengaturan browser, lalu tekan Mulai lagi.",
+    ["NotAllowedError", "SecurityError", "PermissionDeniedError"]],
+  ["Kamera tidak ditemukan di perangkat ini.", "",
+    ["NotFoundError", "OverconstrainedError", "DevicesNotFoundError"]],
+  ["Kamera gagal dibuka.", "Tekan Mulai lagi.", []], // selain di atas
+];
+
 // --- Status dan zona ---
 function setStatus(teks, tingkat, detail) {
   statusTeks.textContent = teks;
   statusIkon.innerHTML = tingkat === null ? "" : IKON[tingkat];
   status.className = tingkat === null ? "" : "t" + tingkat;
-  status.classList.toggle("dua-baris", teks.startsWith("Kamera gagal:"));
+  status.classList.toggle("dua-baris", KAMERA_GAGAL.some(([judul]) => judul === teks));
   statusDetail.textContent = detail || "";
   statusDetail.hidden = !detail;
   pasJudul();
@@ -306,8 +317,19 @@ function tampilkanBalasan(balasan, latensiMs) {
       "Frame " + jumlah + " | " + Math.round(latensiMs) + " ms | objek: " +
       balasan.objek.length + " | ",
     spanJalur,
-    " | suara: " + namaSuara
+    " | suara: " + namaSuara + (MODE_DEBUG && globalThis.suaraRekamanAktif?.() ? "+rekaman" : ""),
+    ...barisWaktu(balasan)
   );
+}
+
+// Otak HP dengan ?debug=1: satu baris median waktu per tahap di bawah pil. Selain itu tidak ada apa-apa.
+function barisWaktu(balasan) {
+  const teks = PAKAI_OTAK_HP ? barisWaktuHp(MODE_DEBUG, balasan.waktu_hp) : "";
+  if (!teks) return [];
+  const baris = document.createElement("span");
+  baris.className = "waktu-hp";
+  baris.textContent = teks;
+  return [baris];
 }
 
 // --- Otak HP bermasalah (padanan tandaiServerBermasalah di server.js) ---
@@ -333,7 +355,7 @@ function ucapkanModelBermasalah(nomor, gen, ulang) {
     modelBermasalah = false; // Berhenti atau halaman tersembunyi: belum terucap
     return;
   }
-  if (window.speechSynthesis?.speaking) {
+  if (globalThis.sedangBicara?.()) { // klip rekaman atau TTS
     setTimeout(() => ucapkanModelBermasalah(nomor, gen, ulang), 250);
     return;
   }
@@ -527,7 +549,16 @@ async function ambilKamera() {
   return true;
 }
 
-// Hasil: "jalan", "gagal" (status "Kamera gagal: ..." sudah tampil),
+function tampilkanKameraGagal(err) {
+  const [judul, detail] =
+    KAMERA_GAGAL.find(([, , nama]) => nama.includes(err.name)) || KAMERA_GAGAL[KAMERA_GAGAL.length - 1];
+  console.debug("[JalanKu] kamera gagal:", err.name);
+  window.Zanite?.catat("kamera gagal: " + err.name);
+  setStatus(judul, null, detail);
+  ucapkanSistem(detail ? judul + " " + detail : judul);
+}
+
+// Hasil: "jalan", "gagal" (status dan ucapan kegagalan kamera sudah keluar),
 // "gagal-model" (otak HP; status "Model bermasalah" sudah tampil), "usang".
 async function mulaiKamera() {
   if (sedangMulai) return "usang"; // ketukan ganda saat masih menunggu
@@ -553,7 +584,8 @@ async function mulaiKamera() {
     zaniteHidup("mulaiKamera"); // dari gestur Mulai / Mode suara: izin mikrofon diminta di sini
     return "jalan";
   } catch (err) {
-    setStatus("Kamera gagal: " + err.name, null);
+    bukaSuara(); // otak laptop belum membuka suara kalau kameranya gagal
+    tampilkanKameraGagal(err);
     return "gagal";
   } finally {
     sedangMulai = false;
@@ -696,7 +728,7 @@ function jedaOtomatis() {
   hentikanLoop();
   zaniteMati("jedaOtomatis");
   lepasStream();
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  globalThis.hentikanSuara?.(); // klip rekaman dan speechSynthesis
   // aktif dan modeSuara tetap: pengguna kembali ke mode yang sama.
 }
 
@@ -706,9 +738,8 @@ async function lanjutOtomatis() {
   try {
     jalanLagi = await ambilKamera();
   } catch (err) {
-    ucapkanSistem("Kamera gagal.");
     berhentiKamera();
-    setStatus("Kamera gagal: " + err.name, null);
+    tampilkanKameraGagal(err);
     return;
   }
   if (!jalanLagi) return; // tersembunyi lagi atau Berhenti saat menunggu
@@ -761,9 +792,6 @@ tombolModeSuara.addEventListener("click", async () => {
   const hasil = await mulaiKamera();
   if (hasil === "jalan") {
     masukModeSuara();
-  } else if (hasil === "gagal") {
-    bukaSuara();
-    ucapkanSistem("Kamera gagal.");
   }
 });
 

@@ -5,6 +5,7 @@ const pengaturanSuara = {
   rate: 1,
   volume: 1,
 };
+const VOLUME_KLIP = 0.8; // klip rekaman lebih keras dari TTS (yang tidak bisa di atas 1,0): diputar 0,8 x volume
 
 let bisu = false;
 let pesanTerakhir = "";
@@ -24,8 +25,221 @@ function lafalUcapan(teks) {
   return String(teks).replace(/\bzanite\b/gi, "Zanit");
 }
 
+// --- Suara rekaman (src/web/suara-rekaman/, dibuat tools/potong_suara.py) ---
+// Kalimat tetap diputar dari rekaman supaya semua HP mendengar suara yang sama. Kuncinya ucap PERSIS (teks sesudah
+// lafalUcapan). Klip diputar atas nama SpeechSynthesisUtterance yang sama: start/end/error dikirim ke objek itu, jadi
+// pemantau (Zanite, pendar) tidak membedakan klip dari TTS. Tanpa klip, klip gagal, atau ?suara=tts: speechSynthesis.
+const klipSuara = new Map(); // ucap -> HTMLAudioElement yang sudah termuat penuh (bisa diputar tanpa jeda)
+let klipDimuat = false; // dimuat sekali per halaman, dari ketukan Mulai pertama
+let klipKini = null; // { u, audio, mulai, beres, pengaman } klip yang sedang berbunyi
+const antreanSuara = []; // ucapan yang menunggu giliran di belakang klip (hanya ucapkanZanite yang mengantre)
+let tungguTimer = null;
+let tMulaiTunggu = null;
+const BATAS_TUNGGU_SINTESIS_MS = 10000; // klip menunggu TTS selesai paling lama ini (speaking bisa macet true)
+
+function muatKlip() {
+  if (klipDimuat || typeof Audio !== "function" || typeof fetch !== "function") return;
+  klipDimuat = true;
+  if (new URLSearchParams(location.search).get("suara") === "tts") {
+    console.warn("[JalanKu] ?suara=tts: rekaman suara tidak dipakai");
+    return;
+  }
+  const ambilBerkas = (nama, jenis) =>
+    fetch("suara-rekaman/" + nama).then((r) => {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r[jenis]();
+    });
+  ambilBerkas("manifest.json", "json")
+    .then((m) => {
+      for (const [ucap, berkas] of Object.entries(m.klip)) {
+        // Seluruh berkas ke memori (blob) lalu didekode: putar berikutnya tanpa unduh dan tanpa permintaan Range.
+        ambilBerkas(berkas, "blob")
+          .then((b) => new Promise((siap, gagal) => {
+            const a = new Audio();
+            a.preload = "auto";
+            a.addEventListener("canplaythrough", () => siap(a), { once: true });
+            a.addEventListener("error", () => gagal(new Error("tidak bisa didekode")), { once: true });
+            a.src = URL.createObjectURL(b);
+            a.load();
+          }))
+          .then((a) => klipSuara.set(ucap, a))
+          .catch((e) => console.warn("[JalanKu] rekaman " + berkas + " tidak dipakai (" + e.message + "), pakai TTS"));
+      }
+    })
+    .catch((e) => console.warn("[JalanKu] rekaman suara tidak ada (" + e.message + "), pakai TTS"));
+}
+
+// Untuk pil ?debug=1.
+function suaraRekamanAktif() {
+  return klipSuara.size > 0;
+}
+
+// App sedang bicara: klip berbunyi/mengantre, atau speechSynthesis sedang bicara.
+function sedangBicara() {
+  return !!klipKini || antreanSuara.length > 0 || ("speechSynthesis" in window && window.speechSynthesis.speaking);
+}
+
+// Ucapan TTS dari bicara() yang belum end/error dan belum dipotong. Klip hanya menunggu TTS yang tercatat di sini:
+// speechSynthesis.speaking bisa macet true sesudah cancel() di Chrome Android.
+const ttsBerbunyi = new Set();
+
+function ucapTts(u) {
+  if (u.addEventListener) {
+    ttsBerbunyi.add(u);
+    const lepas = () => ttsBerbunyi.delete(u);
+    u.addEventListener("end", lepas);
+    u.addEventListener("error", lepas);
+  }
+  window.speechSynthesis.speak(u);
+}
+
+function ttsSedangBicara() {
+  const s = window.speechSynthesis;
+  return ttsBerbunyi.size > 0 && !!s && (s.speaking || s.pending);
+}
+
+function tembak(u, jenis) {
+  try {
+    u.dispatchEvent(new Event(jenis));
+  } catch (e) {
+    // objek tanpa EventTarget: tidak ada pendengar
+  }
+}
+
+// Pengganti speechSynthesis.speak(u). segera: pemanggil baru saja memotong semua suara (hentikanSuara).
+// Selain itu ucapan mengantre seperti di speechSynthesis: di belakang klip, atau klip di belakang TTS yang berbunyi.
+function bicara(u, segera) {
+  const a = klipSuara.get(u.text);
+  if (!segera && (klipKini || antreanSuara.length > 0)) {
+    antreanSuara.push(u);
+    return;
+  }
+  if (!a) {
+    ucapTts(u);
+    return;
+  }
+  if (!segera && ttsSedangBicara()) {
+    antreanSuara.push(u);
+    tungguGiliran();
+    return;
+  }
+  putarKlip(u, a);
+}
+
+function tungguGiliran() {
+  if (tungguTimer) return;
+  if (tMulaiTunggu === null) tMulaiTunggu = performance.now();
+  tungguTimer = setTimeout(() => {
+    tungguTimer = null;
+    lanjutAntrean();
+  }, 100);
+}
+
+function lanjutAntrean() {
+  clearTimeout(tungguTimer);
+  tungguTimer = null;
+  while (!klipKini && antreanSuara.length > 0) {
+    const u = antreanSuara[0];
+    const a = klipSuara.get(u.text);
+    if (!a) {
+      antreanSuara.shift();
+      if ("speechSynthesis" in window) ucapTts(u); // urutan TTS sesudahnya dijaga antrean speechSynthesis sendiri
+      else tembak(u, "error");
+      continue;
+    }
+    if (ttsSedangBicara() && performance.now() - (tMulaiTunggu ?? performance.now()) < BATAS_TUNGGU_SINTESIS_MS) {
+      tungguGiliran();
+      return;
+    }
+    antreanSuara.shift();
+    putarKlip(u, a);
+  }
+  tMulaiTunggu = null;
+}
+
+function putarKlip(u, a) {
+  const k = { u, audio: a, mulai: false, beres: false, pengaman: null };
+  klipKini = k;
+  tMulaiTunggu = null;
+  a.volume = pengaturanSuara.volume * VOLUME_KLIP;
+  a.playbackRate = pengaturanSuara.rate;
+  a.preservesPitch = true; // laju diubah, nada tetap
+  a.currentTime = 0;
+  a.onended = () => {
+    selesaiKlip(k, "end");
+    lanjutAntrean();
+  };
+  a.onerror = () => gagalKlip(k, new Error("galat media"));
+  // "ended" yang tidak datang tidak boleh membuat app diam selamanya
+  const lama = (Number.isFinite(a.duration) ? a.duration : 10) / pengaturanSuara.rate;
+  k.pengaman = setTimeout(() => {
+    if (k.beres) return;
+    selesaiKlip(k, "end");
+    lanjutAntrean();
+  }, lama * 1000 + 2000);
+  let janji;
+  try {
+    janji = a.play();
+  } catch (e) {
+    gagalKlip(k, e);
+    return;
+  }
+  Promise.resolve(janji).then(
+    () => {
+      if (k.beres || k.mulai) return;
+      k.mulai = true;
+      tembak(u, "start");
+    },
+    (e) => gagalKlip(k, e)
+  );
+}
+
+// Klip berakhir (habis, dipotong, atau galat sesudah mulai): ucapannya mendapat event seperti TTS.
+function selesaiKlip(k, jenis) {
+  if (k.beres) return;
+  k.beres = true;
+  clearTimeout(k.pengaman);
+  k.audio.onended = null;
+  k.audio.onerror = null;
+  k.audio.pause();
+  if (klipKini === k) klipKini = null;
+  tembak(k.u, jenis);
+}
+
+// Klip tidak mau diputar: tidak dicoba lagi. Belum berbunyi -> ucapan yang sama diserahkan ke speechSynthesis.
+function gagalKlip(k, e) {
+  if (k.beres) return;
+  if (klipSuara.get(k.u.text) === k.audio) klipSuara.delete(k.u.text);
+  console.warn("[JalanKu] rekaman gagal diputar (" + ((e && (e.name || e.message)) || "?") + "), pakai TTS: " + k.u.text);
+  if (k.mulai || !("speechSynthesis" in window)) {
+    selesaiKlip(k, "error");
+  } else {
+    k.beres = true;
+    clearTimeout(k.pengaman);
+    k.audio.onended = null;
+    k.audio.onerror = null;
+    if (klipKini === k) klipKini = null;
+    ucapTts(k.u);
+  }
+  lanjutAntrean();
+}
+
+// Memotong semua suara app (klip, antrean, speechSynthesis). Seperti speechSynthesis.cancel(): ucapan yang terpotong
+// mendapat "error". Pemanggil tetap memanggil sintesisDibatalkan() lebih dulu, seperti sebelum cancel().
+function hentikanSuara() {
+  const terpotong = antreanSuara.splice(0);
+  clearTimeout(tungguTimer);
+  tungguTimer = null;
+  tMulaiTunggu = null;
+  ttsBerbunyi.clear();
+  if (klipKini) selesaiKlip(klipKini, "error");
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  for (const u of terpotong) tembak(u, "error");
+}
+
 // Dipanggil saat tombol Mulai ditekan: "membuka" suara di HP.
 function bukaSuara() {
+  muatKlip();
   if (!("speechSynthesis" in window)) {
     namaSuara = "tidak didukung";
     return;
@@ -41,7 +255,7 @@ function setBisu(nilai) {
   bisu = nilai;
   if (bisu && "speechSynthesis" in window) {
     sintesisDibatalkan();
-    window.speechSynthesis.cancel();
+    hentikanSuara();
   }
   if (window.Zanite) window.Zanite.bisuBerubah(bisu); // Bisu = Zanite tidak mendengar
 }
@@ -82,11 +296,10 @@ function ucapkan(peringatan) {
   }
 
   if ("speechSynthesis" in window && !bisu) {
-    const synth = window.speechSynthesis;
     if (peringatan.tingkat === 3) {
       sintesisDibatalkan();
-      synth.cancel(); // memotong suara yang sedang bicara
-    } else if (synth.speaking) {
+      hentikanSuara(); // memotong suara yang sedang bicara (klip atau TTS)
+    } else if (sedangBicara()) {
       return; // tingkat rendah tidak memotong dan tidak menumpuk antrean
     }
 
@@ -97,7 +310,7 @@ function ucapkan(peringatan) {
     const v = pilihSuaraIndonesia();
     if (v) u.voice = v;
     pantauBicara(u, peringatan.pesan, undefined, peringatan.tingkat);
-    synth.speak(u);
+    bicara(u, peringatan.tingkat === 3);
   }
 
   pesanTerakhir = peringatan.pesan;
@@ -109,9 +322,8 @@ function ucapkan(peringatan) {
 // dan tidak menyentuh catatan jeda ulang peringatan.
 function ucapkanSistem(teks) {
   if (!("speechSynthesis" in window) || bisu) return;
-  const synth = window.speechSynthesis;
   sintesisDibatalkan();
-  synth.cancel();
+  hentikanSuara();
   const u = new SpeechSynthesisUtterance(lafalUcapan(teks));
   u.lang = "id-ID";
   u.rate = pengaturanSuara.rate;
@@ -119,7 +331,7 @@ function ucapkanSistem(teks) {
   const v = pilihSuaraIndonesia();
   if (v) u.voice = v;
   pantauBicara(u, teks);
-  synth.speak(u);
+  bicara(u, true);
 }
 
 // Zanite: beri tahu kapan app sedang bicara. Mic Zanite tidak pernah dimatikan; transkrip yang datang
@@ -152,7 +364,6 @@ function ucapkanZanite(teks, label) {
   return new Promise((selesai) => {
     if (!("speechSynthesis" in window) || bisu || !teks) return selesai("lewat");
     const nama = label || "jawab";
-    const synth = window.speechSynthesis;
     const Z = window.Zanite;
     const log = (t) => { if (Z && Z.catat) Z.catat(nama + ": " + t); };
     const kini = () => performance.now();
@@ -176,7 +387,7 @@ function ucapkanZanite(teks, label) {
       const periksa = () => {
         if (beres || saya !== token || sudahMulai) return;
         const t = kini();
-        if (synth.speaking) tSibuk = t;                    // ada ucapan lain yang bicara: giliran kita belum tiba
+        if (sedangBicara()) tSibuk = t;                    // ada ucapan lain yang bicara: giliran kita belum tiba
         if (t - Math.max(tSpeak, tSibuk) >= BATAS_START_MS) { tanpaStart(saya); return; }
         pengawas = setTimeout(periksa, PERIODE_PENGAWAS_MS);
       };
@@ -188,7 +399,7 @@ function ucapkanZanite(teks, label) {
       if (beres || saya !== token) return;
       token += 1;                                          // event dari ucapan lama tidak dihiraukan lagi
       sintesisDibatalkan();
-      synth.cancel();
+      hentikanSuara();
       if (percobaan >= 2) { log("gagal " + ms()); akhir("gagal"); return; }
       log("ulang (tanpa start) " + ms());
       coba();
@@ -218,15 +429,15 @@ function ucapkanZanite(teks, label) {
         if (alasan === "paksa" && !sudahMulai) setTimeout(() => tanpaStart(saya), 0);
         else akhir(alasan);
       });
-      const bicara = () => {
+      const mulaiBicara = () => {
         if (beres || saya !== token) return;
         tSpeak = tSibuk = kini();
         log("speak" + (percobaan > 1 ? " (ulang)" : "") + " " + ms());
-        synth.speak(u);
+        bicara(u);
         awasi(saya);
       };
       const sisa = JEDA_SESUDAH_CANCEL_MS - (Z && Z.cancelTerakhir ? kini() - Z.cancelTerakhir() : Infinity);
-      if (sisa > 0) setTimeout(bicara, sisa); else bicara();
+      if (sisa > 0) setTimeout(mulaiBicara, sisa); else mulaiBicara();
     }
 
     coba();

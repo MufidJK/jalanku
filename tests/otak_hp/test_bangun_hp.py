@@ -71,9 +71,15 @@ def dist(tmp_path_factory):
 
 def test_semua_berkas_ui_sama_byte_kecuali_otak_config_dan_model(dist):
     polos = {f"model-hp/{n}" for n in MODEL}
-    assert berkas(dist) == (berkas(WEB) - polos) | {f"{n}.enc" for n in polos} | TAMBAHAN
-    beda = [n for n in sorted(berkas(WEB) - polos) if (dist / n).read_bytes() != (WEB / n).read_bytes()]
+    alat = set(bangun_hp.BUKAN_BUILD)
+    assert berkas(dist) == (berkas(WEB) - polos - alat) | {f"{n}.enc" for n in polos} | TAMBAHAN
+    beda = [n for n in sorted(berkas(WEB) - polos - alat) if (dist / n).read_bytes() != (WEB / n).read_bytes()]
     assert beda == ["model-hp/info.json", "otak-config.js"]
+
+
+def test_halaman_rekam_suara_tidak_ikut(dist):
+    assert set(bangun_hp.BUKAN_BUILD) == {"rekam-suara.html", "rekam-suara.json"}
+    assert not set(bangun_hp.BUKAN_BUILD) & berkas(dist)
 
 
 def test_model_dan_ort_ikut(dist):

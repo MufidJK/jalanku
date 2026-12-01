@@ -3,6 +3,7 @@
 //
 //  - siapkanKataSopan(): "tolong, coba, dong, lagi" boleh ada di antara varian dan perintah.
 //  - ubahJadi(): Chrome menulis "Zanite" sebagai "jadi"; hanya dihitung bila langsung diikuti perintah penuh.
+//  - ubahSalahDengar(): "yasin", "gelasin", dll di antara kata bangun dan "sekitar" = "jelaskan".
 //  - jenisPerintah(): "jelaskan sekitar" (mengandung sekitar/jelas) atau pertanyaan bebas.
 //  - ambilPerintah(): teks transkrip -> teks perintah tanpa kata bangun (null = hanya kata bangun / kosong).
 //  - buatPelacakBicara(): kapan app sedang bicara (+ 500 ms sesudahnya) dan teks ucapan yang baru/sedang berbunyi.
@@ -280,6 +281,22 @@
     return aman;
   }
 
+  // "jelasin" yang salah dengar Chrome ("janit Yasin sekitar") diganti "jelaskan", HANYA bila ada di antara bentuk kata
+  // bangun (kata sopan boleh menyela) dan "sekitar" yang langsung mengikutinya. Selain itu teks asli.
+  const SALAH_DENGAR = ["yasin", "gelasin", "kelasin", "jelas in", "jelasan"].map((s) => s.split(" "));
+  function ubahSalahDengar(teks) {
+    const asli = String(teks || "");
+    const kata = pecah(asli), k = kata.map((x) => x.k);
+    for (let i = 0; i < k.length; i++) {
+      const n = panjangBangun(kata, i);
+      if (!n) continue;
+      const j = lewatiSopan(k, i + n);
+      const s = SALAH_DENGAR.find((b) => b.every((w, t) => k[j + t] === w) && k[j + b.length] === "sekitar");
+      if (s) return asli.slice(0, kata[j].i) + "jelaskan" + asli.slice(kata[j + s.length - 1].j);
+    }
+    return asli;
+  }
+
   // Hasil FINAL (sesudah gema dibuang): sisa gema yang salah dengar bisa tertinggal DI DEPAN panggilan ("dikirim dekat
   // janit jelasin sekitar"), lalu klasifikasi() menolaknya. Teks dimulai dari "kata bangun + jelaskan" pertama yang
   // bukan milik kalimat app; tanpa pasangan itu teks dikembalikan apa adanya.
@@ -339,8 +356,8 @@
     const o = Object.assign({ mulaiMs: 1500, paksaMs: 1000, gemaMs: 60000, catat: null }, opsi || {});
     const aktif = new Map();   // id -> { mati (batas pengaman), tMulai, tAktif (terakhir sintesis terlihat aktif), sintesis }
     let n = 0, akhir = -Infinity, terakhirBicara = -Infinity, paksa = 0, dibatalkan = 0;
-    const baruSelesai = [];    // { teks, t }: ucapan yang baru berakhir (untuk penyaring gema)
-    const catatSelesai = (e, t) => { if (e.teks) baruSelesai.push({ teks: e.teks, t }); };
+    const baruSelesai = [];    // { teks, t, tMulai }: ucapan yang baru berakhir (untuk penyaring gema)
+    const catatSelesai = (e, t) => { if (e.teks) baruSelesai.push({ teks: e.teks, t, tMulai: e.tMulai }); };
     const lapor = (t) => { if (o.catat) o.catat(t); };
     // Ucapan yang berakhir tanpa onend/onerror (cancel, selesai-paksa, pengaman): pemilik janji ucapannya diberi tahu
     // saat itu juga supaya tidak menunggu pengaman 15-20 detik.
@@ -406,11 +423,12 @@
       // peringatan tingkat 3 yang masih tercatat berbunyi: tidak boleh dipotong oleh kata bangun
       adaTingkat3: () => { for (const e of aktif.values()) if (e.tingkat === 3) return true; return false; },
       // teks ucapan yang sedang berbunyi + yang selesai < gemaMs lalu (bahan penyaring gema), tanpa duplikat
-      teksBicara() {
-        const t = jam(), out = new Set();
-        for (const e of aktif.values()) if (e.teks) out.add(e.teks);
+      // sejak (opsional): hanya ucapan yang DIMULAI pada atau sesudah waktu itu
+      teksBicara(sejak) {
+        const t = jam(), out = new Set(), s = sejak == null ? -Infinity : sejak;
+        for (const e of aktif.values()) if (e.teks && e.tMulai >= s) out.add(e.teks);
         for (let i = baruSelesai.length - 1; i >= 0; i--) if (t - baruSelesai[i].t >= o.gemaMs) baruSelesai.splice(i, 1);
-        for (const b of baruSelesai) out.add(b.teks);
+        for (const b of baruSelesai) if (b.tMulai >= s) out.add(b.teks);
         return [...out];
       },
       // teks yang masih berbunyi: ucapan tercatat + yang selesai di dalam ekor tailMs
@@ -497,7 +515,7 @@
     return [susunKepala(info), "", "== " + baris.length + " BARIS TERAKHIR ==", ...baris].join("\n");
   }
 
-  const api = { KATA_SOPAN, siapkanKataSopan, ubahJadi, jenisPerintah, ambilPerintah, buatPelacakBicara, sisaSetelahGema, dariPanggilan, potonganDari, buatJendela, susunKepala, susunLaporan };
+  const api = { KATA_SOPAN, siapkanKataSopan, ubahJadi, ubahSalahDengar,jenisPerintah, ambilPerintah, buatPelacakBicara, sisaSetelahGema, dariPanggilan, potonganDari, buatJendela, susunKepala, susunLaporan };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ZaniteAturan = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -5,7 +5,8 @@
  * perlu tahu otak mana yang jalan. Butuh otak-hp-inti.js dan logika.js dimuat di halaman yang sama.
  *
  * globalThis: pilihBackend, siapkanOtakHp, prosesFrameHp.
- * module.exports (untuk uji di Node): ditambah buatOtakHp({ fetch, ort, navigator, ... }).
+ * module.exports (untuk uji di Node): ditambah buatOtakHp({ fetch, ort, navigator, ... }) dan buatRiwayatWaktu.
+ * Tambahan di luar kontrak: balasan.waktu_hp = { backend, w, h, ms, median } (ms per tahap, untuk ?debug=1).
  */
 (function (akar) {
   "use strict";
@@ -16,9 +17,32 @@
   const PESAN_MUAT = "Gagal memuat model";
   const PESAN_PROSES = "Gagal memproses gambar";
   const BATAS_MUAT_MS = 120000; // satu batas untuk seluruh pemuatan; jaringan tersendat tidak boleh menggantung
+  const JENDELA_WAKTU = 30; // median waktu per tahap atas 30 frame terakhir (pil info ?debug=1)
+  const TAHAP = ["ambil", "pra", "kotak", "seg", "dekode", "logika", "total"];
 
   const jam = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const dariBase64 = (teks) => Uint8Array.from(atob(teks), (c) => c.charCodeAt(0));
+
+  function median(angka) {
+    const urut = [...angka].sort((a, b) => a - b);
+    const t = urut.length >> 1;
+    return urut.length % 2 ? urut[t] : (urut[t - 1] + urut[t]) / 2;
+  }
+
+  // Mengembalikan catat(ms): simpan waktu satu frame { ambil, ..., total }, hasilnya median per tahap
+  // atas paling banyak n frame terakhir.
+  function buatRiwayatWaktu(n = JENDELA_WAKTU) {
+    const riwayat = Object.fromEntries(TAHAP.map((t) => [t, []]));
+    return (ms) => {
+      const hasil = {};
+      for (const t of TAHAP) {
+        riwayat[t].push(ms[t]);
+        if (riwayat[t].length > n) riwayat[t].shift();
+        hasil[t] = median(riwayat[t]);
+      }
+      return hasil;
+    };
+  }
 
   // "webgpu" hanya kalau adapternya punya shader-f16 (model fp16); ?backend=wasm memaksa wasm.
   async function pilihBackend(navigatorLike, lokasi = akar.location) {
@@ -38,8 +62,9 @@
     const catat = dep.catat || ((...pesan) => console.warn("[otak-hp]", ...pesan));
 
     let janjiSiap = null;
-    let siap = null; // { ort, info, mesin, sesi: { kotak, seg } }
+    let siap = null; // { ort, info, mesin, sesi: { kotak, seg }, backend }
     let antrean = Promise.resolve();
+    const catatWaktu = buatRiwayatWaktu();
 
     function muatSkripOrt(dasarOrt) {
       const dokumen = ambilDep("dokumen", "document");
@@ -130,7 +155,7 @@
         for (const s of Object.values(sesi)) await s.release().catch(() => {});
         return null;
       }
-      siap = { ort, info, mesin, sesi };
+      siap = { ort, info, mesin, sesi, backend };
       return { backend, muatMs: Math.round(jam() - mulai) };
     }
 
@@ -159,26 +184,43 @@
       return janjiSiap;
     }
 
-    async function kerjakan(piksel, w, h, sesiId) {
+    // ambilMs = lama getImageData di prosesFrameHp (tidak termasuk waktu_ms, seperti sebelumnya).
+    async function kerjakan(piksel, w, h, sesiId, ambilMs) {
       const mulai = jam();
-      const { ort, info, mesin, sesi } = siap;
+      const { ort, info, mesin, sesi, backend } = siap;
       const inti = ambilDep("inti", "OtakHpInti");
       const sz = info.imgsz;
 
       const { tensor, g } = inti.letterbox(piksel, w, h, sz);
       const masukan = new ort.Tensor("float32", tensor, [1, 3, sz, sz]);
+      const tPra = jam();
       const jalankan = async (s) => {
         const keluaran = await s.run({ [s.inputNames[0]]: masukan });
         return s.outputNames.map((nama) => keluaran[nama]);
       };
       const [kotak] = await jalankan(sesi.kotak);
+      const tKotak = jam();
       const [seg0, proto] = await jalankan(sesi.seg);
+      const tSeg = jam();
 
       const objek = inti.dekodeKotak(kotak.data, kotak.dims, g, info);
       const seg = inti.dekodeSeg(seg0.data, seg0.dims, proto.data, proto.dims, g, info);
+      const tDekode = jam();
       const hasil = mesin.proses(inti.hasilDeteksi(objek, seg, info, 0), sesiId);
+      const tLogika = jam();
       // seperti server: seluruh pemrosesan, termasuk logika
       hasil.waktu_ms = Math.round((jam() - mulai) * 100) / 100;
+      // Ukur saja: ms per tahap frame ini (total = ambil + pemrosesan, tanpa antre) dan median 30 frame.
+      const ms = {
+        ambil: ambilMs,
+        pra: tPra - mulai,
+        kotak: tKotak - tPra,
+        seg: tSeg - tKotak,
+        dekode: tDekode - tSeg,
+        logika: tLogika - tDekode,
+        total: ambilMs + (tLogika - mulai),
+      };
+      hasil.waktu_hp = { backend, w, h, ms, median: catatWaktu(ms) };
       return hasil;
     }
 
@@ -190,15 +232,17 @@
     // Piksel diambil SEKARANG (kanvas dipakai ulang untuk frame berikutnya); inferensinya antre,
     // jadi tidak pernah ada dua session.run bersamaan.
     function prosesFrameHp(kanvas, sesiId) {
-      let piksel;
+      let piksel, ambilMs;
       const { width: w, height: h } = kanvas;
       try {
         if (!siap) throw new Error("otak belum disiapkan");
+        const tAmbil = jam();
         piksel = kanvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+        ambilMs = jam() - tAmbil;
       } catch (e) {
         return Promise.resolve(e).then(gagalProses);
       }
-      const hasil = antrean.then(() => kerjakan(piksel, w, h, sesiId)).catch(gagalProses);
+      const hasil = antrean.then(() => kerjakan(piksel, w, h, sesiId, ambilMs)).catch(gagalProses);
       antrean = hasil.catch(() => {});
       return hasil;
     }
@@ -210,5 +254,5 @@
   akar.pilihBackend = pilihBackend;
   akar.siapkanOtakHp = otak.siapkanOtakHp;
   akar.prosesFrameHp = otak.prosesFrameHp;
-  if (typeof module !== "undefined" && module.exports) module.exports = { buatOtakHp, pilihBackend };
+  if (typeof module !== "undefined" && module.exports) module.exports = { buatOtakHp, pilihBackend, buatRiwayatWaktu };
 })(typeof globalThis !== "undefined" ? globalThis : this);
