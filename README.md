@@ -23,6 +23,7 @@
 [![Groq](https://img.shields.io/badge/Groq-F55036?style=for-the-badge)](https://groq.com/)
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-jalanku--id.vercel.app-2EA043?style=for-the-badge&logo=vercel&logoColor=white)](https://jalanku-id.vercel.app)
+[![Video](https://img.shields.io/badge/Video_Presentasi-YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/jaL4x1J38OY)
 
 </div>
 
@@ -408,5 +409,5 @@ Mata kuliah Machine Learning - Universitas Bunda Mulia, 2026.
 
 Repo ini belum memiliki lisensi open-source; seluruh hak cipta milik tim.
 
-- **Dataset publik:** ROD-Dataset (MIT), OOD (CC BY 4.0), Unstructured Road Obstacle Detection (CC BY 4.0), Dataset Lingkungan Trotoar Ver2 (CC BY 4.0), Sidewalk Segment (CC BY-SA 4.0). Atribusi lengkap: [`docs/dataset-publik.md`](docs/dataset-publik.md).
+- **Dataset publik:** ROD-Dataset (MIT), OOD (CC BY 4.0), Unstructured Road Obstacle Detection (CC BY 4.0), Dataset Lingkungan Trotoar Ver2 (CC BY 4.0), Sidewalk Segment (CC BY-SA 4.0; diunduh, tidak dipakai). Atribusi lengkap: [`docs/dataset-publik.md`](docs/dataset-publik.md).
 - **Pihak ketiga:** [ONNX Runtime Web](https://onnxruntime.ai/) (salinan di-host sendiri), API [Google Gemini](https://ai.google.dev/) dan [Groq](https://groq.com/), font Plus Jakarta Sans ([OFL](src/web/fonts/OFL.txt)).

@@ -23,6 +23,7 @@
 [![Groq](https://img.shields.io/badge/Groq-F55036?style=for-the-badge)](https://groq.com/)
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-jalanku--id.vercel.app-2EA043?style=for-the-badge&logo=vercel&logoColor=white)](https://jalanku-id.vercel.app)
+[![Video](https://img.shields.io/badge/Video_Presentation-YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/jaL4x1J38OY)
 
 </div>
 
@@ -410,5 +411,5 @@ Machine Learning course - Universitas Bunda Mulia, 2026.
 
 This repo has no open-source license yet; all rights belong to the team.
 
-- **Public datasets:** ROD-Dataset (MIT), OOD (CC BY 4.0), Unstructured Road Obstacle Detection (CC BY 4.0), Dataset Lingkungan Trotoar Ver2 (CC BY 4.0), Sidewalk Segment (CC BY-SA 4.0). Full attribution: [`docs/dataset-publik.md`](docs/dataset-publik.md).
+- **Public datasets:** ROD-Dataset (MIT), OOD (CC BY 4.0), Unstructured Road Obstacle Detection (CC BY 4.0), Dataset Lingkungan Trotoar Ver2 (CC BY 4.0), Sidewalk Segment (CC BY-SA 4.0; downloaded, not used). Full attribution: [`docs/dataset-publik.md`](docs/dataset-publik.md).
 - **Third parties:** [ONNX Runtime Web](https://onnxruntime.ai/) (self-hosted copy), the [Google Gemini](https://ai.google.dev/) and [Groq](https://groq.com/) APIs, the Plus Jakarta Sans font ([OFL](src/web/fonts/OFL.txt)).
